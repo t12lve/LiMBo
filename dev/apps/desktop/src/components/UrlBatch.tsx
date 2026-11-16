@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { identifyStreamHost, normalizeEmbedUrl } from "@limbo/shared";
 
 type VideoRes = "best" | "2160" | "1440" | "1080" | "720" | "480";
 type VideoFmt = "best" | "mp4" | "webm";
@@ -69,7 +70,8 @@ export default function UrlBatch() {
     const urls = raw
       .split(/[\r\n\s]+/)
       .map((s) => s.trim())
-      .filter((s) => /^https?:\/\//i.test(s));
+      .filter((s) => /^https?:\/\//i.test(s))
+      .map((s) => normalizeEmbedUrl(s));
     if (urls.length === 0) return;
 
     setItems((prev) => {
@@ -178,29 +180,47 @@ export default function UrlBatch() {
           </div>
 
           <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
-            {items.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-col gap-2 rounded-md border border-neutral-800 bg-neutral-900 p-3"
-              >
-                <div className="flex items-start gap-2">
-                  <input
-                    type="checkbox"
-                    checked={item.selected}
-                    onChange={(e) => updateItem(item.id, { selected: e.target.checked })}
-                    className="mt-1"
-                  />
-                  <p className="min-w-0 flex-1 truncate text-xs text-neutral-200" title={item.url}>
-                    {item.url}
-                  </p>
-                  <button
-                    type="button"
-                    className="text-xs text-neutral-500 hover:text-red-400"
-                    onClick={() => setItems((prev) => prev.filter((i) => i.id !== item.id))}
-                  >
-                    ✕
-                  </button>
-                </div>
+            {items.map((item) => {
+              const host = identifyStreamHost(item.url);
+              const hostLabel =
+                host === "lulustream"
+                  ? "LuluStream"
+                  : host === "dood"
+                  ? "DoodStream"
+                  : host === "vidara"
+                  ? "Vidara"
+                  : host === "generic"
+                  ? "Flux HLS"
+                  : null;
+
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-col gap-2 rounded-md border border-neutral-800 bg-neutral-900 p-3"
+                >
+                  <div className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={item.selected}
+                      onChange={(e) => updateItem(item.id, { selected: e.target.checked })}
+                      className="mt-1"
+                    />
+                    {hostLabel && (
+                      <span className="shrink-0 rounded bg-emerald-950 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 border border-emerald-800">
+                        {hostLabel}
+                      </span>
+                    )}
+                    <p className="min-w-0 flex-1 truncate text-xs text-neutral-200" title={item.url}>
+                      {item.url}
+                    </p>
+                    <button
+                      type="button"
+                      className="text-xs text-neutral-500 hover:text-red-400"
+                      onClick={() => setItems((prev) => prev.filter((i) => i.id !== item.id))}
+                    >
+                      ✕
+                    </button>
+                  </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                   <label className="flex flex-col gap-1 text-neutral-400">
@@ -258,7 +278,8 @@ export default function UrlBatch() {
                   </label>
                 </div>
               </li>
-            ))}
+            );
+          })}
           </ul>
 
           <button

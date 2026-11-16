@@ -185,6 +185,7 @@ fn apply_common_args(
     command.arg("--encoding").arg("utf-8");
     command.arg("--windows-filenames");
     command.arg("--no-playlist");
+    command.arg("--no-update");
     command.arg("--extractor-args").arg("youtube:skip=translated_subs");
 
     if let Some(node) = resolve_node_path() {
@@ -211,11 +212,27 @@ fn apply_common_args(
 }
 
 /// Site-specific yt-dlp flags. TikTok currently rejects default Chrome 14x UA / impersonation
-/// (see yt-dlp#17403); Chrome 139 sidesteps the challenge page.
+/// (see yt-dlp#17403); Chrome 139 sidesteps the challenge page. LuluStream, Dood, and Vidara
+/// streams require matching Referer headers.
 fn apply_site_workarounds(command: &mut Command, url: &str) {
     let lower = url.to_ascii_lowercase();
     if lower.contains("tiktok.com") || lower.contains("tiktokv.com") {
         // Chrome 140–149 UA is blocked by TikTok; 139 works (yt-dlp#17403).
+        command.arg("--user-agent").arg(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
+        );
+    } else if lower.contains("lulu") || lower.contains("luluvdo") || lower.contains("luluvid") || lower.contains("lulustream") {
+        command.arg("--referer").arg("https://lulustream.com/");
+        command.arg("--user-agent").arg(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
+        );
+    } else if lower.contains("dood") || lower.contains("ds2play") || lower.contains("dooood") {
+        command.arg("--referer").arg("https://doodstream.com/");
+        command.arg("--user-agent").arg(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
+        );
+    } else if lower.contains("vidara") {
+        command.arg("--referer").arg("https://vidara.so/");
         command.arg("--user-agent").arg(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
         );

@@ -2,6 +2,26 @@
 
 Toutes les dates sont en UTC+2 (Europe/Paris). Le projet suit [SemVer](https://semver.org/lang/fr/).
 
+## [0.3.5] — 2026-11-16
+
+### Ajouté
+- **Compatibilité LuluStream, Dood (Doodstream) et Vidara** :
+  - **LuluStream** (`lulustream.com`, `luluvdo.com`, `luluvid.com`, `luluvdoo.com`) : extraction automatique des playlists HLS (`.m3u8`) avec dépaqueteur Dean Edwards Packer et injection du Referer adapté.
+  - **DoodStream / Dood** (`dood.*`, `doodstream.*`, `ds2play.*`, etc.) : résolution de l'endpoint `/pass_md5/`, génération du jeton horodaté et extraction du flux MP4 direct.
+  - **Vidara** (`vidara.to`, `vidara.so`) : détection et extraction des flux HLS/M3U8 directs avec Referer approprié.
+- **Sniffer & Détecteur de vidéos dans l'extension** :
+  - Interception des requêtes réseau multimédia (`.m3u8`, `.mp4`) via `chrome.webRequest` dans le service worker.
+  - `content.ts` injecté sur tous les frames (`all_frames: true`) avec `MutationObserver` et écoute des événements de lecture pour détecter les iframes des hébergeurs et les balises `<video>` actives, même chargées dynamiquement sur les sites de streaming.
+  - Badge visuel dynamique (vert émeraude avec décompte des flux) sur l'icône de l'extension dès qu'une vidéo est disponible.
+- **Interface popup enrichie** :
+  - Badge de l'hébergeur détecté (LuluStream, DoodStream, Vidara, Flux Vidéo).
+  - Sélecteur de flux déroulant lorsqu'une page intègre plusieurs lecteurs.
+- **Batch d'URLs Desktop enrichi** :
+  - Normalisation automatique des liens de partage (`/d/` → `/e/`) et badges visuels identifiant les hébergeurs pris en charge.
+
+### Modifié
+- Version alignée **0.3.5** (Desktop, extension Chromium/Firefox, Premiere CEP, shared).
+
 ## [0.3.4] — 2026-10-16
 
 ### Sécurité
@@ -100,6 +120,7 @@ Toutes les dates sont en UTC+2 (Europe/Paris). Le projet suit [SemVer](https://s
 - README produit complet
 - Première release GitHub (installeurs, portable, extension, Premiere)
 
+[0.3.5]: https://github.com/t12lve/LiMBo/releases/tag/v0.3.5
 [0.3.4]: https://github.com/t12lve/LiMBo/releases/tag/v0.3.4
 [0.3.3]: https://github.com/t12lve/LiMBo/releases/tag/v0.3.3
 [0.3.2]: https://github.com/t12lve/LiMBo/releases/tag/v0.3.2

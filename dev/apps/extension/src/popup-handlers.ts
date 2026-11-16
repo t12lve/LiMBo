@@ -8,6 +8,7 @@ import { enqueueDraft } from "./queue";
 import { exportNetscapeCookies } from "./export-cookies";
 import type { DownloadResult, FormatsResult } from "./popup-messages";
 import { friendlyBridgeError } from "./friendly-error";
+import { resolveStreamUrl } from "./resolver";
 
 const FORMATS_TIMEOUT_MS = 45000;
 
@@ -64,10 +65,12 @@ function startFormatsRequest(request: PendingFormatsRequest): void {
 
   void (async () => {
     try {
+      const resolved = await resolveStreamUrl(request.url);
+      const targetUrl = resolved?.streamUrl ?? request.url;
       const cookies = await exportNetscapeCookies(request.url);
       await send({
         type: "formats.list",
-        url: request.url,
+        url: targetUrl,
         cookies: cookies || undefined,
       });
     } catch (err: unknown) {
@@ -112,12 +115,16 @@ export async function requestDownload(payload: {
   trim?: TrimRange;
   hasAudio?: boolean;
   hasVideo?: boolean;
+  referer?: string;
 }): Promise<DownloadResult> {
+  const resolved = await resolveStreamUrl(payload.url, payload.referer);
+  const targetUrl = resolved?.streamUrl ?? payload.url;
   const cookies = await exportNetscapeCookies(payload.url);
   try {
     await send({
       type: "download.create",
       ...payload,
+      url: targetUrl,
       cookies: cookies || undefined,
     });
     return { ok: true, queued: false };
@@ -125,6 +132,7 @@ export async function requestDownload(payload: {
     await enqueueDraft({
       id: crypto.randomUUID(),
       ...payload,
+      url: targetUrl,
       cookies: cookies || undefined,
     });
     return { ok: true, queued: true };

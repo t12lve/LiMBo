@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import type { TrimRange, VideoFormat } from "@limbo/shared";
+import type { DetectedMedia, StreamHostType, TrimRange, VideoFormat } from "@limbo/shared";
 import { formatTimecode, parseTimecode, validateTrim } from "@limbo/shared";
 import { getActiveVideoTab } from "../youtube-tab";
-import type { DownloadResult, FormatsResult, PopupRequest } from "../popup-messages";
+import type { DetectedMediaResult, DownloadResult, FormatsResult, PopupRequest } from "../popup-messages";
 import TrimFields from "./TrimFields";
 import FormatList from "./FormatList";
 import { getDefaultQuality, loadDefaultQualityFromStorage } from "../prefs";
@@ -10,7 +10,12 @@ import { getDefaultQuality, loadDefaultQualityFromStorage } from "../prefs";
 type TabState =
   | { status: "loading" }
   | { status: "unsupported" }
-  | { status: "ready"; url: string };
+  | {
+      status: "ready";
+      url: string;
+      detectedList?: DetectedMedia[];
+      currentMedia?: DetectedMedia | null;
+    };
 
 type FormatsState =
   | { status: "idle" }
@@ -52,6 +57,32 @@ function defaultFormatId(formats: VideoFormat[]): string | null {
   );
 }
 
+function hosterBadgeStyle(hoster: StreamHostType | undefined) {
+  switch (hoster) {
+    case "lulustream":
+      return "bg-amber-100 text-amber-800 border-amber-300";
+    case "dood":
+      return "bg-indigo-100 text-indigo-800 border-indigo-300";
+    case "vidara":
+      return "bg-cyan-100 text-cyan-800 border-cyan-300";
+    default:
+      return "bg-emerald-100 text-emerald-800 border-emerald-300";
+  }
+}
+
+function hosterLabel(hoster: StreamHostType | undefined): string {
+  switch (hoster) {
+    case "lulustream":
+      return "LuluStream";
+    case "dood":
+      return "DoodStream";
+    case "vidara":
+      return "Vidara";
+    default:
+      return "Flux Vidéo";
+  }
+}
+
 export default function App() {
   const [tab, setTab] = useState<TabState>({ status: "loading" });
   const [formatsState, setFormatsState] = useState<FormatsState>({ status: "idle" });
@@ -66,10 +97,55 @@ export default function App() {
     void loadDefaultQualityFromStorage().then(() => {
       if (cancelled) return;
     });
-    void getActiveVideoTab().then((result) => {
+
+    void (async () => {
+      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tabId = activeTab?.id;
+      const tabUrl = activeTab?.url ?? null;
+
+      if (!tabUrl) {
+        if (!cancelled) setTab({ status: "unsupported" });
+        return;
+      }
+
+      // Check if background detected any video streams for this tab (Lulu, Dood, Vidara, HLS)
+      let detectedMedia: DetectedMedia[] = [];
+      if (tabId && tabId > 0) {
+        try {
+          const res = await sendPopupMessage<DetectedMediaResult>({
+            type: "popup.getDetectedMedia",
+            tabId,
+            tabUrl,
+          });
+          if (res.ok && res.media.length > 0) {
+            detectedMedia = res.media;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
       if (cancelled) return;
-      setTab(result.ok ? { status: "ready", url: result.url } : { status: "unsupported" });
-    });
+
+      if (detectedMedia.length > 0) {
+        const primary = detectedMedia[0]!;
+        setTab({
+          status: "ready",
+          url: primary.url,
+          detectedList: detectedMedia,
+          currentMedia: primary,
+        });
+      } else {
+        const result = await getActiveVideoTab();
+        if (cancelled) return;
+        setTab(
+          result.ok
+            ? { status: "ready", url: result.url, detectedList: [], currentMedia: null }
+            : { status: "unsupported" },
+        );
+      }
+    })();
+
     return () => {
       cancelled = true;
     };
@@ -84,9 +160,23 @@ export default function App() {
       .then((result) => {
         if (cancelled) return;
         if (result.ok) {
+          // If title returned by yt-dlp is generic, fallback to media title if available
+          const rawTitle = result.title;
+          const isGenericTitle =
+            !rawTitle ||
+            rawTitle === "master" ||
+            rawTitle === "index" ||
+            rawTitle === "Untitled" ||
+            rawTitle.includes(".m3u8") ||
+            rawTitle.includes(".mp4");
+          const finalTitle =
+            isGenericTitle && tab.currentMedia?.title
+              ? tab.currentMedia.title
+              : rawTitle || tab.currentMedia?.title || "Vidéo";
+
           setFormatsState({
             status: "loaded",
-            title: result.title,
+            title: finalTitle,
             duration: result.duration,
             thumbnail: result.thumbnail,
             formats: result.formats,
@@ -154,6 +244,7 @@ export default function App() {
           trim: trim.range ?? undefined,
           hasAudio: selected?.hasAudio,
           hasVideo: selected?.hasVideo,
+          referer: tab.currentMedia?.referer,
         },
       });
       setDownloadState(
@@ -169,29 +260,74 @@ export default function App() {
     }
   }
 
+  function handleSwitchMedia(mediaId: string) {
+    if (tab.status !== "ready" || !tab.detectedList) return;
+    const media = tab.detectedList.find((m) => m.id === mediaId);
+    if (media) {
+      setTab({
+        status: "ready",
+        url: media.url,
+        detectedList: tab.detectedList,
+        currentMedia: media,
+      });
+    }
+  }
+
   return (
     <div className="flex w-80 flex-col gap-3 p-4">
-      <header className="flex items-center gap-2.5">
-        <img
-          src={chrome.runtime.getURL("icons/icon-32.png")}
-          alt=""
-          width={28}
-          height={28}
-          className="h-7 w-7 shrink-0 rounded"
-        />
-        <h1 className="text-lg font-semibold tracking-wide">LiMBo</h1>
+      <header className="flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <img
+            src={chrome.runtime.getURL("icons/icon-32.png")}
+            alt=""
+            width={28}
+            height={28}
+            className="h-7 w-7 shrink-0 rounded"
+          />
+          <h1 className="text-lg font-semibold tracking-wide">LiMBo</h1>
+        </div>
+
+        {tab.status === "ready" && tab.currentMedia && (
+          <span
+            className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${hosterBadgeStyle(
+              tab.currentMedia.hoster,
+            )}`}
+          >
+            {hosterLabel(tab.currentMedia.hoster)}
+          </span>
+        )}
       </header>
 
       {tab.status === "loading" && <p className="text-sm text-gray-500">Chargement…</p>}
 
       {tab.status === "unsupported" && (
         <p className="text-sm text-gray-600">
-          Ouvrez une page vidéo (http/https) pour lancer un téléchargement.
+          Ouvrez une page vidéo (YouTube, LuluStream, Dood, Vidara ou streaming) pour lancer un téléchargement.
         </p>
       )}
 
       {tab.status === "ready" && (
         <>
+          {tab.detectedList && tab.detectedList.length > 1 && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="stream-select" className="text-xs font-medium text-gray-600">
+                Lecteurs / flux détectés ({tab.detectedList.length}) :
+              </label>
+              <select
+                id="stream-select"
+                className="rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800"
+                value={tab.currentMedia?.id ?? ""}
+                onChange={(e) => handleSwitchMedia(e.target.value)}
+              >
+                {tab.detectedList.map((m, idx) => (
+                  <option key={m.id} value={m.id}>
+                    #{idx + 1} - {hosterLabel(m.hoster)} ({m.title || "Vidéo"})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {formatsState.status === "loading" && (
             <p className="text-sm text-gray-500">Récupération des formats…</p>
           )}
@@ -210,7 +346,9 @@ export default function App() {
                     className="h-14 w-24 shrink-0 rounded object-cover"
                   />
                 ) : (
-                  <div className="h-14 w-24 shrink-0 rounded bg-gray-200" />
+                  <div className="flex h-14 w-24 shrink-0 items-center justify-center rounded bg-gray-200 text-xs text-gray-500">
+                    Vidéo
+                  </div>
                 )}
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium" title={formatsState.title}>

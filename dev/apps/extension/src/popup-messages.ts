@@ -2,10 +2,10 @@
 // worker (`chrome.runtime.sendMessage`/`onMessage`). Kept local to the
 // extension — unlike `@limbo/shared`'s WS messages — since these never leave
 // the browser process.
-import type { TrimRange, VideoFormat } from "@limbo/shared";
+import type { DetectedMedia, TrimRange, VideoFormat } from "@limbo/shared";
 
 export type PopupRequest =
-  | { type: "popup.formats"; url: string }
+  | { type: "popup.formats"; url: string; referer?: string }
   | {
       type: "popup.download";
       payload: {
@@ -14,8 +14,10 @@ export type PopupRequest =
         trim?: TrimRange;
         hasAudio?: boolean;
         hasVideo?: boolean;
+        referer?: string;
       };
-    };
+    }
+  | { type: "popup.getDetectedMedia"; tabId: number; tabUrl: string };
 
 export type FormatsResult =
   | {
@@ -31,10 +33,19 @@ export type DownloadResult =
   | { ok: true; queued: boolean }
   | { ok: false; error: string };
 
+export type DetectedMediaResult = {
+  ok: true;
+  media: DetectedMedia[];
+};
+
 export function isPopupRequest(value: unknown): value is PopupRequest {
   if (typeof value !== "object" || value === null || !("type" in value)) {
     return false;
   }
   const { type } = value as { type: unknown };
-  return type === "popup.formats" || type === "popup.download";
+  return (
+    type === "popup.formats" ||
+    type === "popup.download" ||
+    type === "popup.getDetectedMedia"
+  );
 }

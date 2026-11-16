@@ -1,3 +1,5 @@
+import { normalizeEmbedUrl } from "./stream-hosts";
+
 /** Returns a usable http(s) page URL, or null for chrome:// / about: / invalid. */
 export function extractPageVideoUrl(pageUrl: string): string | null {
   let url: URL;
@@ -17,7 +19,8 @@ export function extractPageVideoUrl(pageUrl: string): string | null {
     return youtube;
   }
 
-  return url.toString();
+  // Normalize supported streaming host URLs (Doodstream, LuluStream, Vidara) to embed endpoints
+  return normalizeEmbedUrl(url.toString());
 }
 
 const YOUTUBE_HOSTS = new Set([

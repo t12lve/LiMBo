@@ -16,9 +16,9 @@ LiMBO-premiere (CEP)     ─┘              │
 | Composant | Rôle |
 |-----------|------|
 | **Desktop** (`@limbo/desktop`) | Serveur WS, file de jobs, yt-dlp, prefs, tray, batch d’URLs |
-| **Extension** (`@limbo/extension`) | Formats + trim + téléchargement depuis une page vidéo ; export cookies Netscape |
+| **Extension** (`@limbo/extension`) | Formats + trim + téléchargement depuis une page vidéo (YouTube, LuluStream, Dood, Vidara, HLS...) ; sniffer de flux et export cookies Netscape |
 | **LiMBO-premiere** (`@limbo/premiere`) | Suivi des jobs + import dans le projet / timeline Premiere |
-| **Shared** (`@limbo/shared`) | Types, messages WS, constantes (`WS_PORT = 4567`) |
+| **Shared** (`@limbo/shared`) | Types, messages WS, extracteurs de flux, constantes (`WS_PORT = 4567`) |
 
 ---
 
@@ -298,7 +298,7 @@ L’extension **n’ouvre plus** ces onglets (évite une page blanche au cold-st
 
 ## Extension Chromium (`@limbo/extension`)
 
-Manifest V3 · nom **LiMBo** · permissions : `storage`, `tabs`, `alarms`, `cookies`  
+Manifest V3 · nom **LiMBo** · permissions : `storage`, `tabs`, `alarms`, `cookies`, `webRequest`  
 Host : `http://*/*`, `https://*/*`, `*://127.0.0.1:4567/*`
 
 ### Popup
@@ -375,8 +375,10 @@ Taille panel ~320×520 (min 260×280) · CEF `--enable-nodejs` / `--mixed-contex
 ### Téléchargement
 
 - [x] Sites gérés par yt-dlp (YouTube, Instagram, TikTok, …) via URL http(s)
-- [x] Choix de format (combo / son / vidéo seule) depuis l’extension
-- [x] Batch multi-URL depuis le Desktop (résolution + conteneur + son)
+- [x] Compatibilité hébergeurs de streaming : **LuluStream**, **DoodStream / Dood**, **Vidara**, flux directs HLS (`.m3u8`) et MP4
+- [x] Sniffer réseau multimédia (`webRequest`) et détection DOM/iframes (`content.ts` injecté tous frames)
+- [x] Choix de format (combo / son / vidéo seule) et sélecteur multi-flux depuis l’extension
+- [x] Batch multi-URL depuis le Desktop (résolution + conteneur + son + normalisation automatique)
 - [x] Trim temporel (extension → yt-dlp `--download-sections`)
 - [x] File séquentielle, annulation, progression (% / vitesse / ETA)
 - [x] Cookies extension (Netscape) + cookies navigateur (batch Desktop)
@@ -394,8 +396,9 @@ Taille panel ~320×520 (min 260×280) · CEF `--enable-nodejs` / `--mixed-contex
 
 ### Extension
 
-- [x] Popup formats + trim + téléchargement
+- [x] Popup formats + trim + téléchargement + badges hébergeurs
 - [x] Export cookies sans fermer le navigateur
+- [x] Sniffer multimédia continu et badge visuel vert de détection vidéo
 - [x] File brouillon si Desktop offline + badge
 - [x] Pas d’ouverture `limbo://` (cold-start via Desktop / tray)
 
@@ -416,8 +419,7 @@ Taille panel ~320×520 (min 260×280) · CEF `--enable-nodejs` / `--mixed-contex
 5. **YouTube** exige Node ≥ 20 sur la machine (runtime JS yt-dlp).
 6. **CEP non signé** : `PlayerDebugMode` requis (posé par `install:cep`).
 7. L’extension **ne relance plus** le Desktop via `limbo://` : garder le démarrage Windows / tray activé.
-8. Pas de sniff réseau m3u8/DASH dans le code actuel — uniquement yt-dlp sur URL page.
-9. Builds dans un dossier Dropbox : retries EPERM possibles ; Cargo Desktop est hors Dropbox.
+8. Builds dans un dossier Dropbox : retries EPERM possibles ; Cargo Desktop est hors Dropbox.
 
 ---
 
@@ -433,5 +435,5 @@ Scripts utilitaires dans `dev/scripts/` :
 ## Licence / statut
 
 Projet open source en développement (`private: true` dans les packages npm).  
-Version courante **0.3.4** (Desktop · extension · Premiere · shared).  
+Version courante **0.3.5** (Desktop · extension · Premiere · shared).  
 Historique : [`CHANGELOG.md`](./CHANGELOG.md).

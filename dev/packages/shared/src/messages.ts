@@ -9,13 +9,14 @@ import type {
 export type WsClientMessage =
   | { type: "hello" }
   | { type: "auth"; token: string }
-  | { type: "formats.list"; url: string; cookies?: string }
+  | { type: "formats.list"; url: string; cookies?: string; referer?: string }
   | {
       type: "download.create";
       url: string;
       formatId: string;
       trim?: TrimRange;
       cookies?: string;
+      referer?: string;
       hasAudio?: boolean;
       hasVideo?: boolean;
     }
@@ -126,7 +127,8 @@ export function isWsClientMessage(value: unknown): value is WsClientMessage {
     case "formats.list":
       return (
         hasString(value, "url") &&
-        (value.cookies === undefined || typeof value.cookies === "string")
+        (value.cookies === undefined || typeof value.cookies === "string") &&
+        (value.referer === undefined || typeof value.referer === "string")
       );
     case "download.create":
       return (
@@ -134,6 +136,7 @@ export function isWsClientMessage(value: unknown): value is WsClientMessage {
         hasString(value, "formatId") &&
         (value.trim === undefined || isTrimRange(value.trim)) &&
         (value.cookies === undefined || typeof value.cookies === "string") &&
+        (value.referer === undefined || typeof value.referer === "string") &&
         (value.hasAudio === undefined || typeof value.hasAudio === "boolean") &&
         (value.hasVideo === undefined || typeof value.hasVideo === "boolean")
       );

@@ -1,28 +1,145 @@
 // MV3 service worker entry point.
-//
-// Note (WS fallback): a MV3 service worker can be killed/suspended by the
-// browser at any time, which would drop a persistent WebSocket connection to
-// the local desktop bridge (127.0.0.1:4567). `host_permissions` above already
-// covers that origin, and modern Chrome (116+) extends the SW's lifetime for
-// as long as a WebSocket it opened stays connected, which is what
-// `ws-client.ts` relies on today. If that proves unreliable in practice, the
-// WS client should be moved into a MV3 "offscreen document" (a persistent,
-// DOM-capable page the SW can keep alive) instead of living directly in the
-// service worker — `ws-client.ts`'s public API (`connectAndAuth`/`send`) was
-// kept small so that migration wouldn't require touching its callers.
 import { connectAndAuth } from "./ws-client";
 import { flushQueue } from "./queue";
 import { requestDownload, requestFormats } from "./popup-handlers";
 import { isPopupRequest } from "./popup-messages";
+import type { DetectedMedia, StreamHostType } from "@limbo/shared";
+import { identifyStreamHost, isDirectMediaUrl } from "@limbo/shared";
+import { resolveStreamUrl } from "./resolver";
 
-console.log("LiMBo SW");
+console.log("LiMBo SW with Lulustream, Dood & Vidara support");
 
-// Popup -> SW messaging (see `popup-messages.ts`): `sendResponse` is called
-// asynchronously in both cases, hence returning `true` to keep the channel
-// open per the `chrome.runtime.onMessage` contract.
-chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+// In-memory store of detected video media streams per browser tab
+const tabMedia = new Map<number, DetectedMedia[]>();
+
+function addTabMedia(tabId: number, media: DetectedMedia): void {
+  const current = tabMedia.get(tabId) ?? [];
+  // Avoid duplicate stream URLs
+  if (current.some((m) => m.url === media.url)) {
+    return;
+  }
+  const updated = [media, ...current];
+  tabMedia.set(tabId, updated);
+
+  try {
+    void chrome.action.setBadgeText({
+      tabId,
+      text: String(updated.length),
+    });
+    void chrome.action.setBadgeBackgroundColor({
+      tabId,
+      color: "#16a34a", // emerald green to signify available video stream
+    });
+  } catch {
+    // action badge might fail in non-supported browser contexts
+  }
+}
+
+async function getMediaForTab(tabId: number, tabUrl: string): Promise<DetectedMedia[]> {
+  const existing = tabMedia.get(tabId) ?? [];
+  if (existing.length > 0) {
+    return existing;
+  }
+
+  // If the active tab is directly on a supported hoster (Lulustream, Dood, Vidara), resolve it now
+  const hoster = identifyStreamHost(tabUrl);
+  if (hoster && hoster !== "generic") {
+    try {
+      const resolved = await resolveStreamUrl(tabUrl);
+      if (resolved) {
+        const item: DetectedMedia = {
+          id: crypto.randomUUID(),
+          url: resolved.streamUrl,
+          pageUrl: tabUrl,
+          hoster: resolved.hoster,
+          title: resolved.title,
+          referer: resolved.referer,
+          timestamp: Date.now(),
+        };
+        addTabMedia(tabId, item);
+        return [item];
+      }
+    } catch (e) {
+      console.debug("[LiMBo background] failed to resolve tab URL:", e);
+    }
+  }
+
+  return [];
+}
+
+// ---------------------------------------------------------------------------
+// Passive WebRequest Sniffer for media streams (.m3u8, .mp4)
+// ---------------------------------------------------------------------------
+if (chrome.webRequest?.onBeforeRequest) {
+  chrome.webRequest.onBeforeRequest.addListener(
+    (details) => {
+      if (details.tabId <= 0) return undefined;
+      const url = details.url;
+
+      if (isDirectMediaUrl(url)) {
+        const hoster =
+          identifyStreamHost(url) ||
+          identifyStreamHost(details.initiator || "") ||
+          ("generic" as StreamHostType);
+
+        addTabMedia(details.tabId, {
+          id: crypto.randomUUID(),
+          url,
+          pageUrl: details.initiator || url,
+          hoster,
+          title: `${hoster === "generic" ? "Flux" : hoster.toUpperCase()} Vidéo`,
+          referer: details.initiator,
+          timestamp: Date.now(),
+        });
+      }
+      return undefined;
+    },
+    { urls: ["<all_urls>"] },
+  );
+}
+
+// Tab navigation cleanup
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabMedia.delete(tabId);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === "loading") {
+    tabMedia.delete(tabId);
+    try {
+      void chrome.action.setBadgeText({ tabId, text: "" });
+    } catch {}
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Messaging: Content script & Popup
+// ---------------------------------------------------------------------------
+chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+  // 1. Content script media detection
+  if (
+    typeof message === "object" &&
+    message !== null &&
+    (message as { type?: string }).type === "content.mediaDetected"
+  ) {
+    const tabId = sender.tab?.id;
+    const media = (message as { media?: DetectedMedia }).media;
+    if (tabId && tabId > 0 && media) {
+      addTabMedia(tabId, media);
+    }
+    return false;
+  }
+
+  // 2. Popup messages
   if (!isPopupRequest(message)) {
     return false;
+  }
+
+  if (message.type === "popup.getDetectedMedia") {
+    void getMediaForTab(message.tabId, message.tabUrl).then((media) => {
+      sendResponse({ ok: true, media });
+    });
+    return true;
   }
 
   if (message.type === "popup.formats") {
@@ -34,6 +151,9 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
   return true;
 });
 
+// ---------------------------------------------------------------------------
+// Reconnect alarm & WebSocket bootstrap
+// ---------------------------------------------------------------------------
 const RECONNECT_ALARM = "limbo-ws-reconnect";
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -44,9 +164,6 @@ chrome.runtime.onStartup.addListener(() => {
   void bootstrap();
 });
 
-// Belt-and-suspenders reconnect: covers the case where the desktop app was
-// off when the SW last woke up and no other event (message, alarm-triggered
-// enqueue, etc.) has retried since.
 chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === RECONNECT_ALARM) {

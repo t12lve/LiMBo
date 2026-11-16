@@ -30,6 +30,9 @@ pub fn normalize_platform(extractor: &str) -> String {
         "twitter" | "x" => "Twitter".into(),
         "vimeo" => "Vimeo".into(),
         "reddit" => "Reddit".into(),
+        "lulustream" | "lulu" => "LuluStream".into(),
+        "dood" | "doodstream" => "DoodStream".into(),
+        "vidara" => "Vidara".into(),
         "" => "Video".into(),
         other => {
             let mut chars = other.chars();

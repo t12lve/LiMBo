@@ -15,4 +15,5 @@ prod/bin/*.exe
 *.pem
 *.crx
 .release-assets/
+graphify-out/
 

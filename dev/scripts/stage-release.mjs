@@ -33,7 +33,18 @@ if (existsSync(setupExe)) {
 // 2. Portable desktop zip
 const portableDir = path.join(homedir(), "AppData", "Local", "Temp", "limbo-portable-staging-" + Date.now());
 mkdirSync(portableDir, { recursive: true });
-cpSync(path.join(releaseTarget, "limbo-desktop.exe"), path.join(portableDir, "limbo-desktop.exe"));
+
+const desktopExeCandidates = [
+  path.join(releaseTarget, "limbo-desktop.exe"),
+  path.join("C:", "Program Files", "LiMBo", "limbo-desktop.exe"),
+  path.join(repo, "prod", "desktop", "limbo-desktop.exe"),
+];
+const desktopExeSrc = desktopExeCandidates.find((p) => existsSync(p));
+if (desktopExeSrc) {
+  cpSync(desktopExeSrc, path.join(portableDir, "limbo-desktop.exe"));
+} else {
+  console.warn("stage-release: limbo-desktop.exe non trouvé");
+}
 cpSync(path.join(repo, "prod", "bin", "yt-dlp.exe"), path.join(portableDir, "yt-dlp.exe"));
 cpSync(path.join(repo, "prod", "bin", "ffmpeg.exe"), path.join(portableDir, "ffmpeg.exe"));
 
