@@ -1,37 +1,14 @@
-//! Windows startup registration (HKCU Run) and `--minimized` argv helper.
+//! Windows startup registration (HKCU Run) and startup visibility CLI flag helpers.
 
 use std::path::PathBuf;
 
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE_NAME: &str = "LiMBo";
 
-/// True when the process was launched with `--minimized`.
-pub fn args_request_minimized() -> bool {
-    std::env::args().any(|a| a == "--minimized")
-}
-
-#[cfg(windows)]
-extern "system" {
-    fn ShowWindow(hwnd: *mut std::ffi::c_void, nCmdShow: i32) -> i32;
-}
-
-#[cfg(windows)]
-const SW_SHOWMINNOACTIVE: i32 = 7;
-
-/// Shows the window directly minimized into the Windows taskbar without activating it or stealing focus.
-pub fn show_minimized_in_taskbar(window: &tauri::WebviewWindow) {
-    #[cfg(windows)]
-    {
-        if let Ok(hwnd) = window.hwnd() {
-            unsafe {
-                ShowWindow(hwnd.0 as _, SW_SHOWMINNOACTIVE);
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = window.minimize();
-    }
+/// True when the process was explicitly asked to open its window on launch (`--show`).
+/// By default LiMBo always starts silently in the system tray without showing any window.
+pub fn args_request_visible() -> bool {
+    std::env::args().any(|a| a == "--show")
 }
 
 /// Enable or disable launching LiMBo at Windows logon (current user).

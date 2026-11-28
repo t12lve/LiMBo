@@ -1,13 +1,22 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --limbo-bg: #0c0608;
-  --limbo-panel: #14080c;
-  --limbo-crimson: #8a1830;
-  --limbo-border: #5a2030;
+  --limbo-panel: #14090d;
+  --limbo-surface: #180b10;
+  --limbo-surface-elevated: #211017;
+  --limbo-surface-hover: #29141d;
+  --limbo-crimson: #9e1c38;
+  --limbo-crimson-hover: #b82242;
+  --limbo-border: #3d1824;
+  --limbo-border-strong: #612639;
   --limbo-gold: #e8c878;
-  --limbo-ivory: #f2e8e4;
-  --limbo-muted: #a08070;
+  --limbo-gold-hover: #f3da98;
+  --limbo-gold-soft: rgba(232, 200, 120, 0.12);
+  --limbo-ivory: #f4ebe7;
+  --limbo-ivory-soft: #d6c5be;
+  --limbo-muted: #a6897f;
 }
 
 html,
@@ -17,4 +26,79 @@ body,
   margin: 0;
   background: var(--limbo-bg);
   color: var(--limbo-ivory);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea,
+code,
+.select-text,
+.select-all {
+  user-select: text;
+}
+
+::selection {
+  background: rgba(232, 200, 120, 0.28);
+  color: var(--limbo-ivory);
+}
+
+/* Consistent keyboard focus ring */
+:focus-visible {
+  outline: 1.5px solid var(--limbo-gold);
+  outline-offset: 1px;
+}
+
+/* Native select options in WebView2 dark mode */
+select option {
+  background: var(--limbo-panel);
+  color: var(--limbo-ivory);
+}
+
+/* Subtle Darkchylde scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(97, 38, 57, 0.65);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(232, 200, 120, 0.45);
+}
+
+@keyframes limbo-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes limbo-slide-in-right {
+  from {
+    transform: translateX(18px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.limbo-fade-in {
+  animation: limbo-fade-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.limbo-slide-in {
+  animation: limbo-slide-in-right 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }

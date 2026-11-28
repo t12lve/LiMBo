@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState, type ReactNode } from "react";
 import WindowControls from "./WindowControls";
 import ExtensionModal from "./ExtensionModal";
+import { CheckIcon, FolderOpenIcon, PuzzleIcon, SteppingDiscIcon } from "./Icons";
 
 interface AppConfig {
   token: string;
@@ -15,20 +16,32 @@ interface FirstRunGateProps {
 
 function GateChrome({ children }: { children: ReactNode }) {
   return (
-    <main className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--limbo-bg)] text-[var(--limbo-ivory)]">
+    <main className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--limbo-bg)] text-[var(--limbo-ivory)]">
       <div
-        className="flex shrink-0 items-center justify-between border-b border-[var(--limbo-border)] bg-[var(--limbo-panel)] py-1.5 pl-3 pr-1"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(circle at 20% 115%, rgba(158,28,56,0.24), transparent 55%), linear-gradient(170deg,#16090e 0%,#0c0608 60%,#14090e 100%)",
+        }}
+      />
+      <div
+        className="relative z-10 flex h-11 shrink-0 items-center justify-between border-b border-[var(--limbo-border)] bg-[var(--limbo-panel)]/95 pl-3 pr-1.5"
         data-tauri-drag-region
       >
-        <span
-          className="text-sm font-bold tracking-[0.14em] text-[var(--limbo-gold)]"
-          data-tauri-drag-region
-        >
-          LIMBO
-        </span>
+        <div className="flex items-center gap-2" data-tauri-drag-region>
+          <SteppingDiscIcon size={20} />
+          <span
+            className="text-[13px] font-bold tracking-[0.16em] text-[var(--limbo-gold)]"
+            data-tauri-drag-region
+          >
+            LIMBO
+          </span>
+        </div>
         <WindowControls />
       </div>
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6">{children}</div>
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-5 p-6 text-center">
+        {children}
+      </div>
     </main>
   );
 }
@@ -74,11 +87,11 @@ function FirstRunGate({ children }: FirstRunGateProps) {
   if (error && outputDir === undefined) {
     return (
       <GateChrome>
-        <p className="text-sm text-red-400">{error}</p>
+        <p className="text-xs text-[#fca5a5]">{error}</p>
         <button
           type="button"
           onClick={() => void loadConfig()}
-          className="rounded-md bg-[var(--limbo-gold)] px-4 py-2 font-medium text-[var(--limbo-bg)] transition hover:opacity-90"
+          className="rounded-lg bg-[var(--limbo-gold)] px-4 py-2 text-xs font-bold text-[var(--limbo-bg)] transition-colors hover:bg-[var(--limbo-gold-hover)] cursor-pointer"
         >
           Réessayer
         </button>
@@ -89,7 +102,8 @@ function FirstRunGate({ children }: FirstRunGateProps) {
   if (outputDir === undefined) {
     return (
       <GateChrome>
-        <p className="text-[var(--limbo-muted)]">Chargement...</p>
+        <SteppingDiscIcon size={36} className="opacity-80" />
+        <p className="text-xs text-[var(--limbo-muted)]">Initialisation…</p>
       </GateChrome>
     );
   }
@@ -97,19 +111,25 @@ function FirstRunGate({ children }: FirstRunGateProps) {
   if (outputDir === null) {
     return (
       <GateChrome>
-        <h1 className="text-2xl font-semibold text-[var(--limbo-gold)]">Bienvenue sur LiMBo</h1>
-        <p className="text-center text-[var(--limbo-muted)]">
-          Choisissez le dossier où seront enregistrées vos vidéos.
-        </p>
+        <SteppingDiscIcon size={44} />
+        <div className="space-y-1.5">
+          <h1 className="text-xl font-bold tracking-tight text-[var(--limbo-gold)]">
+            Bienvenue sur LiMBo
+          </h1>
+          <p className="max-w-[290px] text-xs leading-relaxed text-[var(--limbo-muted)]">
+            Choisissez le dossier où seront enregistrées vos vidéos et pistes audio.
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => void handleChooseFolder()}
           disabled={isPicking}
-          className="rounded-md bg-[var(--limbo-gold)] px-4 py-2 font-medium text-[var(--limbo-bg)] transition hover:opacity-90 disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-lg bg-[var(--limbo-gold)] px-5 py-2.5 text-xs font-bold text-[var(--limbo-bg)] transition-colors hover:bg-[var(--limbo-gold-hover)] disabled:opacity-50 cursor-pointer"
         >
-          {isPicking ? "Sélection..." : "Choisir le dossier"}
+          <FolderOpenIcon size={15} />
+          {isPicking ? "Sélection…" : "Choisir le dossier"}
         </button>
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        {error && <p className="text-xs text-[#fca5a5]">{error}</p>}
       </GateChrome>
     );
   }
@@ -117,24 +137,30 @@ function FirstRunGate({ children }: FirstRunGateProps) {
   if (showExtensionStep) {
     return (
       <GateChrome>
-        <h1 className="text-xl font-semibold text-[var(--limbo-gold)]">Dossier configuré !</h1>
-        <p className="text-center text-xs text-[var(--limbo-muted)] max-w-[320px]">
-          Pour profiter du téléchargement direct en 1 clic depuis votre navigateur, activez l'extension LiMBo (Chrome, Edge, Brave ou Firefox).
-        </p>
-        <div className="flex flex-col gap-2.5 w-full max-w-[280px]">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-emerald-700/50 bg-emerald-950/40 text-emerald-400">
+          <CheckIcon size={20} />
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-lg font-bold text-[var(--limbo-gold)]">Dossier configuré</h1>
+          <p className="max-w-[300px] text-xs leading-relaxed text-[var(--limbo-muted)]">
+            Activez l’extension LiMBo pour télécharger en 1 clic depuis Chrome, Edge, Brave ou Firefox.
+          </p>
+        </div>
+        <div className="flex w-full max-w-[270px] flex-col gap-2">
           <button
             type="button"
             onClick={() => setExtensionModalOpen(true)}
-            className="rounded-md bg-[var(--limbo-gold)] px-4 py-2 text-xs font-bold text-[var(--limbo-bg)] transition hover:opacity-90 cursor-pointer flex items-center justify-center gap-1.5"
+            className="flex items-center justify-center gap-2 rounded-lg bg-[var(--limbo-gold)] px-4 py-2.5 text-xs font-bold text-[var(--limbo-bg)] transition-colors hover:bg-[var(--limbo-gold-hover)] cursor-pointer"
           >
-            <span>🧩</span> Activer l'extension navigateur
+            <PuzzleIcon size={14} />
+            Activer l’extension navigateur
           </button>
           <button
             type="button"
             onClick={() => setShowExtensionStep(false)}
-            className="rounded-md border border-[var(--limbo-border)] hover:border-[var(--limbo-gold)] px-4 py-2 text-xs font-semibold text-[var(--limbo-ivory)] transition cursor-pointer"
+            className="rounded-lg border border-[var(--limbo-border-strong)] px-4 py-2 text-xs font-semibold text-[var(--limbo-ivory-soft)] transition-colors hover:border-[var(--limbo-gold)] hover:text-[var(--limbo-ivory)] cursor-pointer"
           >
-            Accéder directement à LiMBo →
+            Accéder à LiMBo
           </button>
         </div>
         <ExtensionModal

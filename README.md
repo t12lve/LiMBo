@@ -236,21 +236,25 @@ Si `output_dir` est vide → écran « Bienvenue » / choix du dossier obligatoi
 
 ### Interface
 
-- Header : logo Stepping Disc + **LIMBO**, compteur `file · N`, ⚙ Réglages, contrôles fenêtre
-- Corps : collage d’URLs (batch) + liste des jobs
-- Footer : `COUR DE LIMBO`
+- Header : logo Stepping Disc + **LIMBO**, badge actif (`N en cours`), raccourcis dossier / Extensions / Réglages, contrôles fenêtre
+- Corps : collage d’URLs (batch avec bouton Coller et sélecteur de mode Vidéo+Son / Vidéo / Audio MP3) + liste des jobs (actifs en haut, bouton Ouvrir dans l'Explorateur, Effacer terminés)
+- Footer : chemin du dossier de téléchargement (cliquable) + version
 
 ### Contrôles fenêtre & tray
 
+L’application démarre **toujours en silencieux** dans la zone de notification (aucune fenêtre ni icône de barre des tâches au lancement ; `--show` force l’ouverture si besoin).
+
 | Action | Comportement |
 |--------|----------------|
+| Lancement normal / démarrage Windows | silencieux dans la **zone de notification** (tray) |
 | Réduire | barre des tâches |
 | ✕ / fermer | masque vers la **zone de notification** (tray), ne quitte pas |
-| Tray · Afficher LiMBo | restaure / focus |
+| Clic gauche tray | affiche ou masque LiMBo (toggle) |
+| Tray · Afficher / Masquer LiMBo | affiche ou masque la fenêtre |
+| Tray · Ouvrir le dossier de téléchargement | ouvre le dossier configuré dans l’Explorateur |
 | Tray · Quitter | quitte vraiment (`quit_app`) |
-| Clic tray | focus fenêtre |
 
-Tooltip tray : `LiMBo`.
+Tooltip tray : `LiMBo — Clic pour afficher / masquer`.
 
 ### Réglages (tiroir ⚙)
 
@@ -273,26 +277,28 @@ Aussi stocké : `token` (UUID d’auth WS, non éditable dans l’UI).
 
 ### Batch d’URLs
 
-- Coller une ou plusieurs URLs `http(s)` (séparées espaces / retours)
-- Cases à cocher par ligne
-- Par item : résolution `best` / `2160` / `1440` / `1080` / `720` / `480`, conteneur `mp4` / `webm` / `best`, options **Son** / **Son seulement**
+- Coller une ou plusieurs URLs `http(s)` (séparées espaces / retours) ou via le bouton **Coller** (presse-papiers)
+- Cases à cocher par ligne + bouton **Vider**
+- Par item : sélecteur de mode **Vidéo + Son | Vidéo | Audio MP3**, résolution `Max` / `2160p` / `1440p` / `1080p` / `720p` / `480p`, conteneur `MP4` / `WebM` / `Auto`
 - Selecteurs yt-dlp dérivés (`ba/b`, `bv*`, `bv*[height≤N]+ba/b`, …)
-- Si `default_quality === best_sound`, « son seulement » est pré-coché
+- Si `default_quality === best_sound`, le mode **Audio MP3** est pré-sélectionné
 
 ### Liste des jobs
 
-- Titre (ou URL), barre de progression, phase en français, %, vitesse, ETA
+- Tri intelligent : tâches actives en haut, file d’attente, puis terminées les plus récentes
+- Titre (ou URL), badge de mode (`Vidéo+Son`, `MP3`, `Vidéo`, `Extrait`), barre de progression, phase en français, %, vitesse, ETA
 - **Annuler** tant que le job est actif (`queued` … `trimming`)
+- **Ouvrir** sur les fichiers terminés (révèle le fichier dans l’Explorateur Windows) + **Effacer terminés**
 - Events Tauri miroir : `job-updated`, `queue-idle`
 
 ### Protocole `limbo://`
 
 Schéma enregistré `limbo` → `limbo://open` : focus / single-instance (pas de payload métier).  
-L’extension **n’ouvre plus** ces onglets (évite une page blanche au cold-start) ; le démarrage Windows + tray couvre le cas « Desktop éteint ».
+L’extension **n’ouvre plus** ces onglets (évite une page blanche au cold-start) ; le démarrage Windows silencieux dans le tray couvre le cas « Desktop éteint ».
 
 ### Commandes Tauri utiles
 
-`get_app_config` · `ensure_token` · `set_output_dir` · `get_jobs_snapshot` · `cancel_job` · `enqueue_urls` · `update_prefs` · `quit_app`
+`get_app_config` · `ensure_token` · `set_output_dir` · `open_output_dir` · `reveal_in_explorer` · `get_jobs_snapshot` · `cancel_job` · `clear_finished_jobs` · `enqueue_urls` · `update_prefs` · `play_finish_sound` · `quit_app`
 
 ---
 
@@ -387,10 +393,10 @@ Taille panel ~320×520 (min 260×280) · CEF `--enable-nodejs` / `--mixed-contex
 
 ### Desktop
 
-- [x] Fenêtre fixe Darkchylde, tiroir Réglages
-- [x] Tray (hide on close), réduire vers la barre des tâches
-- [x] Démarrage Windows minimisé
-- [x] Son de fin de file
+- [x] Fenêtre fixe Darkchylde unifiée, icônes SVG, tiroir Réglages
+- [x] Démarrage toujours silencieux dans la zone de notification (tray), toggle au clic
+- [x] Révélation directe des fichiers dans l’Explorateur + nettoyage des tâches terminées
+- [x] Son de fin de file (avec bouton de test)
 - [x] Actions post-file : veille / arrêt / arrêt forcé
 - [x] Protocole `limbo://open` (focus)
 
@@ -435,5 +441,5 @@ Scripts utilitaires dans `dev/scripts/` :
 ## Licence / statut
 
 Projet open source en développement (`private: true` dans les packages npm).  
-Version courante **0.3.5** (Desktop · extension · Premiere · shared).  
+Version courante **0.3.6** (Desktop · extension · Premiere · shared).  
 Historique : [`CHANGELOG.md`](./CHANGELOG.md).

@@ -151,6 +151,19 @@ impl JobRunner {
         self.state.lock().unwrap().jobs.clone()
     }
 
+    /// Removes completed and failed jobs from the session list, keeping queued/active jobs.
+    pub fn clear_finished(&self) -> Vec<JobSnapshot> {
+        let remaining = {
+            let mut state = self.state.lock().unwrap();
+            state
+                .jobs
+                .retain(|j| !matches!(j.phase, JobPhase::Done | JobPhase::Error));
+            state.jobs.clone()
+        };
+        self.broadcast(json!({ "type": "jobs.snapshot", "jobs": remaining }));
+        remaining
+    }
+
     /// Queues a new download, broadcasts `job.created`, and wakes the dispatcher. Returns the
     /// generated job id.
     pub fn create_download(

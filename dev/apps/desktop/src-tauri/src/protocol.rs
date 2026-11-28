@@ -26,6 +26,20 @@ pub fn focus_main_window(app: &AppHandle) {
     let _ = window.set_focus();
 }
 
+/// Toggles the main window between hidden (tray) and visible/focused.
+pub fn toggle_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        return;
+    };
+    let is_visible = window.is_visible().unwrap_or(false);
+    let is_minimized = window.is_minimized().unwrap_or(false);
+    if is_visible && !is_minimized {
+        let _ = window.hide();
+    } else {
+        focus_main_window(app);
+    }
+}
+
 /// Handles a batch of incoming deep link URLs. Logs unrecognized ones instead of silently
 /// dropping them, but any `limbo://` URL — recognized or not — still focuses the window.
 pub fn handle_urls(app: &AppHandle, urls: &[String]) {

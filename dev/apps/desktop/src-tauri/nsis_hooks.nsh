@@ -132,25 +132,25 @@ Page custom PremierePageCreate PremierePageLeave
 !macro NSIS_HOOK_POSTINSTALL
   ; 1. Install sidecar binaries (yt-dlp.exe, ffmpeg.exe) directly into $INSTDIR
   SetOutPath "$INSTDIR"
-  File /nonfatal "F:\DBXSSD\Dropbox\FOUTOIR\vibecoding\extension video downloader\prod\bin\yt-dlp.exe"
-  File /nonfatal "F:\DBXSSD\Dropbox\FOUTOIR\vibecoding\extension video downloader\prod\bin\ffmpeg.exe"
+  File /nonfatal "F:\DBXSSD\Dropbox\vibecoding\extension video downloader\prod\bin\yt-dlp.exe"
+  File /nonfatal "F:\DBXSSD\Dropbox\vibecoding\extension video downloader\prod\bin\ffmpeg.exe"
 
   ; 2. Install Chromium extension files into $INSTDIR\extension\chromium
   SetOutPath "$INSTDIR\extension\chromium"
-  File /nonfatal /r "F:\DBXSSD\Dropbox\FOUTOIR\vibecoding\extension video downloader\prod\extension\*.*"
+  File /nonfatal /r "F:\DBXSSD\Dropbox\vibecoding\extension video downloader\prod\extension\*.*"
 
   ; 3. Install Firefox extension files (.xpi & unpacked) into $INSTDIR\extension\firefox
   SetOutPath "$INSTDIR\extension\firefox"
-  File /nonfatal /r "F:\DBXSSD\Dropbox\FOUTOIR\vibecoding\extension video downloader\prod\firefox\*.*"
+  File /nonfatal /r "F:\DBXSSD\Dropbox\vibecoding\extension video downloader\prod\firefox\*.*"
 
   ; 4. Install Adobe Premiere Pro CEP extension if checkbox was checked
   Call InitPremiereDetection
   ${If} $PremiereCheckboxState == 1
     SetOutPath "$INSTDIR\extension\premiere"
-    File /nonfatal /r "F:\DBXSSD\Dropbox\FOUTOIR\vibecoding\extension video downloader\prod\premiere\*.*"
+    File /nonfatal /r "F:\DBXSSD\Dropbox\vibecoding\extension video downloader\prod\premiere\*.*"
 
     SetOutPath "$APPDATA\Adobe\CEP\extensions\LiMBO-premiere"
-    File /nonfatal /r "F:\DBXSSD\Dropbox\FOUTOIR\vibecoding\extension video downloader\prod\premiere\*.*"
+    File /nonfatal /r "F:\DBXSSD\Dropbox\vibecoding\extension video downloader\prod\premiere\*.*"
 
     ; Enable PlayerDebugMode so Premiere loads unsigned CEP extensions without prompts (CSXS.9 à CSXS.16)
     WriteRegStr HKCU "Software\Adobe\CSXS.9" "PlayerDebugMode" "1"
@@ -173,7 +173,7 @@ Page custom PremierePageCreate PremierePageLeave
 
   ; 5. Install HTML visual onboarding guide into $INSTDIR\extension
   SetOutPath "$INSTDIR\extension"
-  File /nonfatal "F:\DBXSSD\Dropbox\FOUTOIR\vibecoding\extension video downloader\dev\apps\extension\install-instructions.html"
+  File /nonfatal "F:\DBXSSD\Dropbox\vibecoding\extension video downloader\dev\apps\extension\install-instructions.html"
 
   ; 6. Ensure Desktop shortcut is always created
   Call CreateOrUpdateDesktopShortcut

@@ -1,19 +1,27 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { JobSnapshot } from "@limbo/shared";
+import type { JobPhase, JobSnapshot } from "@limbo/shared";
 
 /// Mirrors `job_runner::JOB_UPDATED_EVENT` on the Rust side.
 const JOB_UPDATED_EVENT = "job-updated";
+
+export const ACTIVE_PHASES: readonly JobPhase[] = [
+  "queued",
+  "fetching_meta",
+  "downloading",
+  "merging",
+  "trimming",
+];
+
+export function isJobActive(job: JobSnapshot): boolean {
+  return ACTIVE_PHASES.includes(job.phase);
+}
 
 type Listener = () => void;
 
 /**
  * Client-side mirror of the Rust `JobRunner`'s job list, kept in sync via the `job-updated`
- * Tauri event and seeded from `get_jobs_snapshot` on startup (covers jobs created/updated before
- * the listener attached, and gives the UI something to render immediately).
- *
- * Exposes `subscribe`/`getSnapshot` for `useSyncExternalStore` so React re-renders on every
- * job mutation without polling.
+ * Tauri event and seeded from `get_jobs_snapshot` on startup.
  */
 class JobsStore {
   private jobs: JobSnapshot[] = [];
@@ -34,8 +42,6 @@ class JobsStore {
       this.upsert(event.payload);
     });
 
-    // Fetched after the listener is attached so any event racing this call is superseded by
-    // (or already reflected in) the snapshot below.
     const snapshot = await invoke<JobSnapshot[]>("get_jobs_snapshot");
     this.jobs = snapshot;
     this.emit();
@@ -50,6 +56,12 @@ class JobsStore {
 
   async cancel(id: string): Promise<void> {
     await invoke("cancel_job", { id });
+  }
+
+  async clearFinished(): Promise<void> {
+    const remaining = await invoke<JobSnapshot[]>("clear_finished_jobs");
+    this.jobs = remaining;
+    this.emit();
   }
 
   subscribe = (listener: Listener): (() => void) => {

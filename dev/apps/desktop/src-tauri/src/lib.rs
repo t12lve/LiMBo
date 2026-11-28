@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 
 use config::{AppConfig, ConfigState, PostQueueAction};
 use job_runner::JobRunner;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, State, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -94,6 +94,67 @@ fn get_jobs_snapshot(runner: State<Arc<JobRunner>>) -> Vec<job_runner::JobSnapsh
 #[tauri::command]
 fn cancel_job(runner: State<Arc<JobRunner>>, id: String) {
     runner.cancel(&id);
+}
+
+#[tauri::command]
+fn clear_finished_jobs(runner: State<Arc<JobRunner>>) -> Vec<job_runner::JobSnapshot> {
+    runner.clear_finished()
+}
+
+fn open_dir_in_explorer(dir: &str) -> Result<(), String> {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() || !Path::new(trimmed).exists() {
+        return Err("Dossier introuvable.".to_string());
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(trimmed)
+            .spawn();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_output_dir(state: State<ConfigState>) -> Result<(), String> {
+    let dir = state
+        .0
+        .lock()
+        .unwrap()
+        .output_dir
+        .clone()
+        .unwrap_or_default();
+    if dir.trim().is_empty() {
+        return Err("Aucun dossier de téléchargement configuré.".to_string());
+    }
+    open_dir_in_explorer(&dir)
+}
+
+#[tauri::command]
+fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Chemin de fichier vide.".to_string());
+    }
+    let p = Path::new(trimmed);
+    #[cfg(windows)]
+    {
+        if p.exists() {
+            let _ = std::process::Command::new("explorer.exe")
+                .arg(format!("/select,{}", trimmed))
+                .spawn();
+            return Ok(());
+        }
+        if let Some(parent) = p.parent() {
+            if parent.exists() {
+                let _ = std::process::Command::new("explorer.exe")
+                    .arg(parent)
+                    .spawn();
+                return Ok(());
+            }
+        }
+    }
+    Err("Fichier ou dossier introuvable.".to_string())
 }
 
 /// Enqueue many http(s) URLs with a shared format selector (default: best video+audio).
@@ -389,9 +450,18 @@ pub fn run() {
             let runner = ws_server::spawn(token, config_state, app.handle().clone());
             app.manage(runner);
 
-            let show_item = MenuItem::with_id(app, "show", "Afficher LiMBo", true, None::<&str>)?;
+            let show_item =
+                MenuItem::with_id(app, "toggle", "Afficher / Masquer LiMBo", true, None::<&str>)?;
+            let folder_item = MenuItem::with_id(
+                app,
+                "open_folder",
+                "Ouvrir le dossier de téléchargement",
+                true,
+                None::<&str>,
+            )?;
+            let sep = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let tray_menu = Menu::with_items(app, &[&show_item, &folder_item, &sep, &quit_item])?;
             let tray_icon = app
                 .default_window_icon()
                 .cloned()
@@ -400,9 +470,17 @@ pub fn run() {
             TrayIconBuilder::new()
                 .icon(tray_icon)
                 .menu(&tray_menu)
-                .tooltip("LiMBo")
+                .tooltip("LiMBo — Clic pour afficher / masquer")
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => protocol::focus_main_window(app),
+                    "toggle" => protocol::toggle_main_window(app),
+                    "open_folder" => {
+                        if let Some(cfg_state) = app.try_state::<ConfigState>() {
+                            let dir = cfg_state.0.lock().unwrap().output_dir.clone();
+                            if let Some(dir) = dir {
+                                let _ = open_dir_in_explorer(&dir);
+                            }
+                        }
+                    }
                     "quit" => {
                         ALLOW_EXIT.store(true, Ordering::SeqCst);
                         app.exit(0);
@@ -416,20 +494,16 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        protocol::focus_main_window(tray.app_handle());
+                        protocol::toggle_main_window(tray.app_handle());
                     }
                 })
                 .build(app)?;
 
-            if startup::args_request_minimized() {
-                if let Some(window) = app.get_webview_window("main") {
-                    startup::show_minimized_in_taskbar(&window);
-                }
-            } else {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+            // LiMBo always launches silently in the system tray (window starts hidden via
+            // `tauri.conf.json` `"visible": false`). Only an explicit `--show` flag (or a
+            // `limbo://open` deep link handled above) reveals the window on cold start.
+            if startup::args_request_visible() {
+                protocol::focus_main_window(app.handle());
             }
             Ok(())
         })
@@ -441,6 +515,9 @@ pub fn run() {
             set_output_dir,
             get_jobs_snapshot,
             cancel_job,
+            clear_finished_jobs,
+            open_output_dir,
+            reveal_in_explorer,
             enqueue_urls,
             update_prefs,
             quit_app,

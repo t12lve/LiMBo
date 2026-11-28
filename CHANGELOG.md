@@ -2,6 +2,33 @@
 
 Toutes les dates sont en UTC+2 (Europe/Paris). Le projet suit [SemVer](https://semver.org/lang/fr/).
 
+## [0.3.6] — 2026-11-28
+
+### Ajouté
+- **Démarrage toujours silencieux dans la zone de notification** : LiMBo ne montre plus jamais sa fenêtre ni d'icône dans la barre des tâches au lancement (démarrage Windows ou lancement manuel). Le flag CLI `--show` permet de forcer l'affichage si nécessaire.
+- **Zone de notification (tray) enrichie** :
+  - Clic gauche sur l'icône : bascule afficher / masquer la fenêtre (`toggle_main_window`).
+  - Menu clic droit : **Afficher / Masquer LiMBo**, **Ouvrir le dossier de téléchargement**, **Quitter**.
+- **Nouvelles actions rapides dans le Desktop** :
+  - Bouton **Ouvrir** sur chaque téléchargement terminé pour révéler directement le fichier dans l'Explorateur Windows (`reveal_in_explorer`).
+  - Bouton **Effacer terminés** (`clear_finished_jobs`) pour nettoyer la liste sans interrompre la file active.
+  - Accès en 1 clic au dossier de téléchargement depuis l'en-tête, le pied de page et les réglages (`open_output_dir`).
+  - Bouton **Coller** en 1 clic depuis le presse-papiers dans le batch d'URLs et bouton **Tester** le son de fin dans les réglages.
+
+### Modifié
+- **Refonte UX / UI Darkchylde complète** :
+  - Harmonisation visuelle de `UrlBatch` et `JobList` avec la palette Darkchylde (surfaces bordeaux/obsidienne, or, scrollbars, sélection et anneaux de focus au clavier thématisés, `color-scheme: dark`).
+  - Remplacement de tous les emojis d'interface par une bibliothèque d'icônes SVG vectorielles cohérente (`Icons.tsx`).
+  - Sélecteur de mode segmenté **Vidéo + Son | Vidéo | Audio MP3** par lien dans le batch d'URLs.
+  - Tri intelligent de la file de téléchargements (actifs en tête, puis file d'attente, puis les plus récents terminés) avec badges de mode et état vide guidé.
+  - Tiroir Réglages réorganisé en 3 sections (**Téléchargements**, **Fin de file**, **Système**) avec switches modernes et badge **Enregistré** dans l'en-tête.
+  - Optimisation des mises à jour dans `App.tsx` (suppression des appels IPC `get_jobs_snapshot` redondants sur chaque `job-updated`).
+- Version alignée **0.3.6** (Desktop, extension Chromium/Firefox, Premiere CEP, shared).
+
+### Corrigé
+- Variable CSS manquante `--limbo-gold-hover` sur le bouton principal de la modale Extensions.
+- Fermeture au clavier (`Échap`) et au clic sur l'arrière-plan de la modale Extensions.
+
 ## [0.3.5] — 2026-11-16
 
 ### Ajouté

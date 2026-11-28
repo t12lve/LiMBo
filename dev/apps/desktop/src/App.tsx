@@ -1,38 +1,21 @@
-import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import FirstRunGate from "./components/FirstRunGate";
 import AppShell from "./components/AppShell";
 import JobList from "./components/JobList";
 import UrlBatch from "./components/UrlBatch";
-import type { JobSnapshot } from "@limbo/shared";
+import { isJobActive, jobsStore } from "./lib/jobs-store";
 
 function App() {
-  const [jobCount, setJobCount] = useState(0);
-
   useEffect(() => {
-    let unlistenJobs: (() => void) | undefined;
-
-    void invoke<JobSnapshot[]>("get_jobs_snapshot")
-      .then((jobs) => setJobCount(jobs.length))
-      .catch(() => {});
-
-    void listen<JobSnapshot>("job-updated", () => {
-      void invoke<JobSnapshot[]>("get_jobs_snapshot")
-        .then((jobs) => setJobCount(jobs.length))
-        .catch(() => {});
-    }).then((fn) => {
-      unlistenJobs = fn;
-    });
-
-    return () => {
-      unlistenJobs?.();
-    };
+    void jobsStore.init();
   }, []);
+
+  const jobs = useSyncExternalStore(jobsStore.subscribe, jobsStore.getSnapshot);
+  const activeCount = useMemo(() => jobs.filter(isJobActive).length, [jobs]);
 
   return (
     <FirstRunGate>
-      <AppShell jobCount={jobCount}>
+      <AppShell activeCount={activeCount}>
         <UrlBatch />
         <JobList />
       </AppShell>
