@@ -6,7 +6,9 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -40,36 +42,138 @@ fn repo_bin_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../prod/bin")
 }
 
-fn resolve_binary_path(name: &str) -> Result<PathBuf, String> {
+/// User-writable sidecar directory (`%LOCALAPPDATA%\com.limbo.desktop\bin`) so `yt-dlp.exe`
+/// can self-update silently without Windows UAC prompts (`Program Files` is read-only).
+fn user_bin_dir() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("com.limbo.desktop").join("bin"))
+}
+
+fn resolve_bundled_binary_path(name: &str) -> Option<PathBuf> {
     let repo_candidate = repo_bin_dir().join(name);
     if repo_candidate.is_file() {
-        return Ok(repo_candidate);
+        return Some(repo_candidate);
     }
 
     if let Some(exe_dir) = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(PathBuf::from))
     {
-        let sidecar_candidate = exe_dir.join(name);
-        if sidecar_candidate.is_file() {
-            return Ok(sidecar_candidate);
-        }
-
-        let res_candidate = exe_dir.join("resources").join(name);
-        if res_candidate.is_file() {
-            return Ok(res_candidate);
-        }
-
-        let bin_candidate = exe_dir.join("bin").join(name);
-        if bin_candidate.is_file() {
-            return Ok(bin_candidate);
+        for candidate in [
+            exe_dir.join(name),
+            exe_dir.join("resources").join(name),
+            exe_dir.join("bin").join(name),
+        ] {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
 
+    None
+}
+
+fn resolve_binary_path(name: &str) -> Result<PathBuf, String> {
+    if let Some(user_candidate) = user_bin_dir().map(|d| d.join(name)) {
+        if user_candidate.is_file() {
+            return Ok(user_candidate);
+        }
+    }
+
+    if let Some(bundled) = resolve_bundled_binary_path(name) {
+        return Ok(bundled);
+    }
+
     Err(format!(
-        "{name} not found (looked in the repo's prod/bin/, next to the app executable, and in resources/); \
+        "{name} not found (looked in user bin, prod/bin/, next to the app executable, and in resources/); \
          run `node scripts/fetch-binaries.mjs` from dev/ to download it"
     ))
+}
+
+static YTDLP_UPDATING: AtomicBool = AtomicBool::new(false);
+const YTDLP_UPDATE_INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
+
+fn file_modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
+}
+
+/// Silently updates `yt-dlp.exe` inside `%LOCALAPPDATA%\com.limbo.desktop\bin` via `yt-dlp -U`.
+/// Throttled to once every 12 hours unless `force` is true. Never shows a console window or UAC.
+pub fn maybe_update_ytdlp_silently(force: bool) {
+    if YTDLP_UPDATING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+
+    struct ResetGuard;
+    impl Drop for ResetGuard {
+        fn drop(&mut self) {
+            YTDLP_UPDATING.store(false, Ordering::SeqCst);
+        }
+    }
+    let _guard = ResetGuard;
+
+    let Some(bin_dir) = user_bin_dir() else {
+        return;
+    };
+    if std::fs::create_dir_all(&bin_dir).is_err() {
+        return;
+    }
+
+    let marker = bin_dir.join(".ytdlp-last-update");
+    if !force {
+        if let Some(mtime) = file_modified(&marker) {
+            if mtime.elapsed().unwrap_or(Duration::ZERO) < YTDLP_UPDATE_INTERVAL {
+                return;
+            }
+        }
+    }
+
+    let user_ytdlp = bin_dir.join("yt-dlp.exe");
+    if let Some(bundled) = resolve_bundled_binary_path("yt-dlp.exe") {
+        let should_seed = if !user_ytdlp.is_file() {
+            true
+        } else {
+            matches!(
+                (file_modified(&bundled), file_modified(&user_ytdlp)),
+                (Some(b), Some(u)) if b > u
+            )
+        };
+        if should_seed {
+            if let Err(err) = std::fs::copy(&bundled, &user_ytdlp) {
+                eprintln!("[LiMBo] failed to seed user yt-dlp.exe: {err}");
+                return;
+            }
+        }
+    }
+
+    if !user_ytdlp.is_file() {
+        return;
+    }
+
+    let mut command = Command::new(&user_ytdlp);
+    command
+        .arg("-U")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    hide_window(&mut command);
+
+    match command.output() {
+        Ok(out) => {
+            if out.status.success() {
+                let _ = std::fs::write(&marker, b"");
+            } else {
+                let err = String::from_utf8_lossy(&out.stderr);
+                eprintln!("[LiMBo] silent yt-dlp -U failed: {}", err.trim());
+            }
+        }
+        Err(err) => {
+            eprintln!("[LiMBo] failed to spawn yt-dlp -U: {err}");
+        }
+    }
+
+    let _ = std::fs::remove_file(bin_dir.join("yt-dlp.exe.old"));
 }
 
 /// Locates a usable Node.js ≥20 for yt-dlp's YouTube JS challenges.
@@ -211,32 +315,61 @@ fn apply_common_args(
     }
 }
 
-/// Site-specific yt-dlp flags. TikTok currently rejects default Chrome 14x UA / impersonation
-/// (see yt-dlp#17403); Chrome 139 sidesteps the challenge page. LuluStream, Dood, and Vidara
-/// streams require matching Referer headers.
-fn apply_site_workarounds(command: &mut Command, url: &str) {
+fn origin_from_url(raw: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw).ok()?;
+    let host = parsed.host_str()?;
+    let scheme = parsed.scheme();
+    match parsed.port() {
+        Some(port) => Some(format!("{scheme}://{host}:{port}")),
+        None => Some(format!("{scheme}://{host}")),
+    }
+}
+
+fn is_stream_host_url(lower: &str) -> bool {
+    lower.contains("lulu")
+        || lower.contains("dood")
+        || lower.contains("d000d")
+        || lower.contains("d0000d")
+        || lower.contains("ds2play")
+        || lower.contains("ds2video")
+        || lower.contains("myvidplay")
+        || lower.contains("vide0.net")
+        || lower.contains("doply.net")
+        || lower.contains("vidara")
+        || lower.contains("streamcash")
+}
+
+/// Site-specific yt-dlp flags. TikTok rejects Chrome 14x UA (yt-dlp#17403).
+/// Streaming CDNs (LuluStream, DoodStream, Vidara, StreamCash, HLS) require a matching
+/// Referer (and Origin) header; when an explicit `referer` is provided by the extension,
+/// we always forward it.
+fn apply_site_workarounds(command: &mut Command, url: &str, referer: Option<&str>) {
+    const CHROME_139_UA: &str =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
+
     let lower = url.to_ascii_lowercase();
     if lower.contains("tiktok.com") || lower.contains("tiktokv.com") {
-        // Chrome 140–149 UA is blocked by TikTok; 139 works (yt-dlp#17403).
-        command.arg("--user-agent").arg(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
-        );
-    } else if lower.contains("lulu") || lower.contains("luluvdo") || lower.contains("luluvid") || lower.contains("lulustream") {
-        command.arg("--referer").arg("https://lulustream.com/");
-        command.arg("--user-agent").arg(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
-        );
-    } else if lower.contains("dood") || lower.contains("ds2play") || lower.contains("dooood") {
-        command.arg("--referer").arg("https://doodstream.com/");
-        command.arg("--user-agent").arg(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
-        );
-    } else if lower.contains("vidara") {
-        command.arg("--referer").arg("https://vidara.so/");
-        command.arg("--user-agent").arg(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
-        );
+        command.arg("--user-agent").arg(CHROME_139_UA);
     }
+
+    if let Some(ref_url) = referer.map(str::trim).filter(|s| !s.is_empty()) {
+        command.arg("--referer").arg(ref_url);
+        if let Some(origin) = origin_from_url(ref_url) {
+            command.arg("--add-header").arg(format!("Origin:{origin}"));
+        }
+        command.arg("--user-agent").arg(CHROME_139_UA);
+    } else if is_stream_host_url(&lower) {
+        if let Some(origin) = origin_from_url(url) {
+            command.arg("--referer").arg(format!("{origin}/"));
+            command.arg("--add-header").arg(format!("Origin:{origin}"));
+        }
+        command.arg("--user-agent").arg(CHROME_139_UA);
+    }
+}
+
+fn is_youtube_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("youtube.com") || lower.contains("youtu.be")
 }
 
 /// Writes a Netscape cookie jar under the system temp dir. Caller should delete when done.
@@ -268,6 +401,7 @@ fn run_hidden(command: &mut Command) -> std::io::Result<std::process::Output> {
     command.output()
 }
 
+#[derive(Debug)]
 pub struct VideoMeta {
     pub title: String,
     pub id: String,
@@ -281,21 +415,23 @@ pub fn fetch_meta(
     url: &str,
     cookies_browser: Option<&str>,
     cookies_file: Option<&Path>,
+    referer: Option<&str>,
 ) -> Result<VideoMeta, String> {
-    fetch_meta_resilient(url, cookies_browser, cookies_file).map(|(meta, _)| meta)
+    fetch_meta_resilient(url, cookies_browser, cookies_file, referer).map(|(meta, _)| meta)
 }
 
 fn fetch_meta_with_args(
     url: &str,
     cookies_browser: Option<&str>,
     cookies_file: Option<&Path>,
+    referer: Option<&str>,
     extra_args: &[&str],
 ) -> Result<VideoMeta, String> {
     let ytdlp = resolve_binary_path("yt-dlp.exe")?;
 
     let mut command = Command::new(&ytdlp);
     apply_common_args(&mut command, cookies_browser, cookies_file);
-    apply_site_workarounds(&mut command, url);
+    apply_site_workarounds(&mut command, url, referer);
     for arg in extra_args {
         command.arg(arg);
     }
@@ -337,69 +473,76 @@ fn fetch_meta_with_args(
     })
 }
 
-/// Fetch meta with automatic fallbacks: drop locked browser cookies, then alternate YT client.
+/// Fetch meta with automatic fallbacks:
+/// 1. Initial attempt (with extension cookie file or browser cookies if configured).
+/// 2. If cookies were used and it failed (e.g. YouTube PO-token/cookie rejection or DPAPI lock),
+///    retry completely without cookies.
+/// 3. On YouTube decrypt/client failures, retry with `youtube:player_client=android,tv`.
 pub fn fetch_meta_resilient(
     url: &str,
     cookies_browser: Option<&str>,
     cookies_file: Option<&Path>,
+    referer: Option<&str>,
 ) -> Result<(VideoMeta, MetaStrategy), String> {
-    match fetch_meta_with_args(url, cookies_browser, cookies_file, &[]) {
-        Ok(meta) => Ok((
+    let first = fetch_meta_with_args(url, cookies_browser, cookies_file, referer, &[]);
+    if let Ok(meta) = first {
+        return Ok((
             meta,
             MetaStrategy {
                 cookies_browser: cookies_browser.map(str::to_string),
+                use_cookies_file: cookies_file.is_some(),
                 extra_args: Vec::new(),
             },
-        )),
-        Err(err)
-            if cookies_file.is_none()
-                && cookies_browser.is_some()
-                && is_recoverable_cookie_error(&err) =>
-        {
-            eprintln!("ytdlp: cookie lock — retry without browser cookies");
-            match fetch_meta_with_args(url, None, None, &[]) {
-                Ok(meta) => Ok((
-                    meta,
-                    MetaStrategy {
-                        cookies_browser: None,
-                        extra_args: Vec::new(),
-                    },
-                )),
-                Err(err2) if is_youtube_decrypt_error(&err2) => {
-                    try_android_player_client(url, None, None)
-                }
-                Err(err2) => Err(err2),
-            }
-        }
-        Err(err) if is_youtube_decrypt_error(&err) => {
-            eprintln!("ytdlp: decrypt failure — retry with android/tv client");
-            match try_android_player_client(url, cookies_browser, cookies_file) {
-                Ok(ok) => Ok(ok),
-                Err(err2)
-                    if cookies_file.is_none()
-                        && cookies_browser.is_some()
-                        && is_recoverable_cookie_error(&err2) =>
-                {
-                    try_android_player_client(url, None, None)
-                }
-                Err(err2) => Err(err2),
-            }
-        }
-        Err(err) => Err(err),
+        ));
     }
+    let first_err = first.unwrap_err();
+
+    let had_cookies = cookies_file.is_some() || cookies_browser.is_some();
+    let should_retry_no_cookies = cookies_file.is_some()
+        || (cookies_browser.is_some() && (is_recoverable_cookie_error(&first_err) || is_youtube_url(url)));
+
+    if had_cookies && should_retry_no_cookies {
+        eprintln!("ytdlp: fetch_meta failed with cookies — retrying without cookies");
+        if let Ok(meta) = fetch_meta_with_args(url, None, None, referer, &[]) {
+            return Ok((
+                meta,
+                MetaStrategy {
+                    cookies_browser: None,
+                    use_cookies_file: false,
+                    extra_args: Vec::new(),
+                },
+            ));
+        }
+    }
+
+    if is_youtube_decrypt_error(&first_err) || is_youtube_url(url) {
+        eprintln!("ytdlp: fetch_meta fallback — retrying with youtube:player_client=android,tv");
+        if let Ok(ok) = try_android_player_client(url, None, None, referer) {
+            return Ok(ok);
+        }
+        if cookies_file.is_some() {
+            if let Ok(ok) = try_android_player_client(url, None, cookies_file, referer) {
+                return Ok(ok);
+            }
+        }
+    }
+
+    Err(first_err)
 }
 
 fn try_android_player_client(
     url: &str,
     cookies_browser: Option<&str>,
     cookies_file: Option<&Path>,
+    referer: Option<&str>,
 ) -> Result<(VideoMeta, MetaStrategy), String> {
     let extras = ["--extractor-args", "youtube:player_client=android,tv"];
-    let meta = fetch_meta_with_args(url, cookies_browser, cookies_file, &extras)?;
+    let meta = fetch_meta_with_args(url, cookies_browser, cookies_file, referer, &extras)?;
     Ok((
         meta,
         MetaStrategy {
             cookies_browser: cookies_browser.map(str::to_string),
+            use_cookies_file: cookies_file.is_some(),
             extra_args: extras.iter().map(|s| (*s).to_string()).collect(),
         },
     ))
@@ -408,6 +551,7 @@ fn try_android_player_client(
 #[derive(Debug, Clone)]
 pub struct MetaStrategy {
     pub cookies_browser: Option<String>,
+    pub use_cookies_file: bool,
     pub extra_args: Vec<String>,
 }
 
@@ -591,6 +735,7 @@ pub struct DownloadRequest<'a> {
     pub trim: Option<(f64, f64)>,
     pub cookies_browser: Option<&'a str>,
     pub cookies_file: Option<&'a Path>,
+    pub referer: Option<&'a str>,
     /// Extra CLI args (e.g. YouTube player_client fallback).
     pub extra_args: &'a [&'a str],
     pub audio_only: bool,
@@ -624,7 +769,7 @@ pub fn download(req: DownloadRequest) -> Result<Child, String> {
 
     let mut command = Command::new(&ytdlp);
     apply_common_args(&mut command, req.cookies_browser, req.cookies_file);
-    apply_site_workarounds(&mut command, req.url);
+    apply_site_workarounds(&mut command, req.url, req.referer);
     for arg in req.extra_args {
         command.arg(arg);
     }
@@ -676,51 +821,53 @@ pub fn list_formats(
     url: &str,
     cookies_browser: Option<&str>,
     cookies_file: Option<&Path>,
+    referer: Option<&str>,
 ) -> Result<FormatsPayload, String> {
-    match list_formats_once(url, cookies_browser, cookies_file, &[]) {
-        Ok(payload) => Ok(payload),
-        Err(err)
-            if cookies_file.is_none()
-                && cookies_browser.is_some()
-                && is_recoverable_cookie_error(&err) =>
-        {
-            eprintln!("ytdlp: cookie lock on formats.list — retry without browser cookies");
-            match list_formats_once(url, None, None, &[]) {
-                Ok(payload) => Ok(payload),
-                Err(err2) if is_youtube_decrypt_error(&err2) => {
-                    eprintln!("ytdlp: decrypt on formats.list fallback — retry android/tv client");
-                    let extras = ["--extractor-args", "youtube:player_client=android,tv"];
-                    list_formats_once(url, None, None, &extras)
-                }
-                Err(err2) => Err(err2),
-            }
-        }
-        Err(err) if is_youtube_decrypt_error(&err) => {
-            eprintln!("ytdlp: decrypt on formats.list — retry android/tv client");
-            let extras = ["--extractor-args", "youtube:player_client=android,tv"];
-            match list_formats_once(url, cookies_browser, cookies_file, &extras) {
-                Ok(payload) => Ok(payload),
-                Err(_) if cookies_file.is_none() && cookies_browser.is_some() => {
-                    list_formats_once(url, None, None, &extras)
-                }
-                Err(err2) => Err(err2),
-            }
-        }
-        Err(err) => Err(err),
+    let first = list_formats_once(url, cookies_browser, cookies_file, referer, &[]);
+    if first.is_ok() {
+        return first;
     }
+    let first_err = first.unwrap_err();
+
+    let had_cookies = cookies_file.is_some() || cookies_browser.is_some();
+    let should_retry_no_cookies = cookies_file.is_some()
+        || (cookies_browser.is_some() && (is_recoverable_cookie_error(&first_err) || is_youtube_url(url)));
+
+    if had_cookies && should_retry_no_cookies {
+        eprintln!("ytdlp: formats.list failed with cookies — retrying without cookies");
+        if let Ok(payload) = list_formats_once(url, None, None, referer, &[]) {
+            return Ok(payload);
+        }
+    }
+
+    if is_youtube_decrypt_error(&first_err) || is_youtube_url(url) {
+        eprintln!("ytdlp: formats.list fallback — retrying with youtube:player_client=android,tv");
+        let extras = ["--extractor-args", "youtube:player_client=android,tv"];
+        if let Ok(payload) = list_formats_once(url, None, None, referer, &extras) {
+            return Ok(payload);
+        }
+        if cookies_file.is_some() {
+            if let Ok(payload) = list_formats_once(url, None, cookies_file, referer, &extras) {
+                return Ok(payload);
+            }
+        }
+    }
+
+    Err(first_err)
 }
 
 fn list_formats_once(
     url: &str,
     cookies_browser: Option<&str>,
     cookies_file: Option<&Path>,
+    referer: Option<&str>,
     extra_args: &[&str],
 ) -> Result<FormatsPayload, String> {
     let ytdlp = resolve_binary_path("yt-dlp.exe")?;
 
     let mut command = Command::new(&ytdlp);
     apply_common_args(&mut command, cookies_browser, cookies_file);
-    apply_site_workarounds(&mut command, url);
+    apply_site_workarounds(&mut command, url, referer);
     for arg in extra_args {
         command.arg(arg);
     }

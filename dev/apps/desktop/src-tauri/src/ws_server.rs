@@ -59,7 +59,6 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tauri::Emitter;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, Semaphore};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -68,13 +67,15 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::config::AppConfig;
-use crate::job_runner::JobRunner;
+use crate::job_runner::{JobRunner, RepaintCallback};
 
 const BIND_ADDR: &str = "127.0.0.1:4567";
 
-/// Emitted to the desktop frontend when the local bridge could not be started, so the UI can
-/// surface a banner instead of the extension silently never connecting.
-pub const WS_STATUS_EVENT: &str = "ws-status";
+#[derive(Debug, Clone, Default)]
+pub struct WsStatus {
+    pub available: bool,
+    pub error: Option<String>,
+}
 
 /// Maximum simultaneous WebSocket connections (extension + a few CEP panels / dev clients).
 const MAX_CONNECTIONS: usize = 8;
@@ -96,19 +97,19 @@ pub type JobEventSender = broadcast::Sender<String>;
 
 /// Spawns the WebSocket server on the current tokio runtime and returns the [`JobRunner`] used to
 /// queue downloads / cancellations and to publish job events to all authenticated clients.
-/// Intended to be called once from the Tauri `setup` hook, inside a tokio runtime.
 pub fn spawn(
     token: String,
     config: Arc<Mutex<AppConfig>>,
-    app_handle: tauri::AppHandle,
+    ws_status: Arc<Mutex<WsStatus>>,
+    on_update: RepaintCallback,
 ) -> Arc<JobRunner> {
     let (job_tx, _keep_alive_rx) = broadcast::channel::<String>(64);
-    let runner = JobRunner::new(job_tx.clone(), config, app_handle.clone());
+    let runner = JobRunner::new(job_tx.clone(), config, on_update.clone());
     let accept_tx = job_tx;
     let accept_runner = runner.clone();
 
-    tauri::async_runtime::spawn(async move {
-        if let Err(err) = listen(token, accept_tx, accept_runner, app_handle).await {
+    tokio::spawn(async move {
+        if let Err(err) = listen(token, accept_tx, accept_runner, ws_status, on_update).await {
             eprintln!("ws_server: fatal error: {err:?}");
         }
     });
@@ -120,9 +121,10 @@ async fn listen(
     token: String,
     job_tx: JobEventSender,
     runner: Arc<JobRunner>,
-    app_handle: tauri::AppHandle,
+    ws_status: Arc<Mutex<WsStatus>>,
+    on_update: RepaintCallback,
 ) -> anyhow::Result<()> {
-    let listener = bind_with_retry(&app_handle).await?;
+    let listener = bind_with_retry(&ws_status, &on_update).await?;
     let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
 
     loop {
@@ -145,7 +147,7 @@ async fn listen(
         let job_rx = job_tx.subscribe();
         let runner = runner.clone();
 
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             // Held for the connection's lifetime; released (freeing the slot) on drop.
             let _permit = permit;
             if let Err(err) = handle_connection(stream, addr, token, job_rx, runner).await {
@@ -157,15 +159,18 @@ async fn listen(
 
 /// Binds the loopback listener, retrying with linear backoff. A previous LiMBo instance that is
 /// still shutting down (or another program) can keep the port busy for a moment; on definitive
-/// failure we emit [`WS_STATUS_EVENT`] so the UI can tell the user the local bridge is down.
-async fn bind_with_retry(app_handle: &tauri::AppHandle) -> anyhow::Result<TcpListener> {
+/// failure we update [`WsStatus`] so the UI can tell the user the local bridge is down.
+async fn bind_with_retry(
+    ws_status: &Arc<Mutex<WsStatus>>,
+    on_update: &RepaintCallback,
+) -> anyhow::Result<TcpListener> {
     let mut last_err: Option<std::io::Error> = None;
 
     for attempt in 1..=BIND_MAX_ATTEMPTS {
         match TcpListener::bind(BIND_ADDR).await {
             Ok(listener) => {
                 println!("ws_server: listening on {BIND_ADDR}");
-                emit_ws_status(app_handle, true, None);
+                emit_ws_status(ws_status, on_update, true, None);
                 return Ok(listener);
             }
             Err(err) => {
@@ -184,16 +189,23 @@ async fn bind_with_retry(app_handle: &tauri::AppHandle) -> anyhow::Result<TcpLis
     let message = last_err
         .map(|e| e.to_string())
         .unwrap_or_else(|| "unknown bind error".to_string());
-    emit_ws_status(app_handle, false, Some(message.clone()));
+    emit_ws_status(ws_status, on_update, false, Some(message.clone()));
     Err(anyhow::anyhow!("could not bind {BIND_ADDR}: {message}"))
 }
 
-/// Notifies the desktop UI that the local WS bridge is (un)available.
-fn emit_ws_status(app_handle: &tauri::AppHandle, available: bool, error: Option<String>) {
-    let _ = app_handle.emit(
-        WS_STATUS_EVENT,
-        json!({ "available": available, "error": error }),
-    );
+/// Updates the shared WS bridge status and notifies the UI.
+fn emit_ws_status(
+    ws_status: &Arc<Mutex<WsStatus>>,
+    on_update: &RepaintCallback,
+    available: bool,
+    error: Option<String>,
+) {
+    {
+        let mut st = ws_status.lock().unwrap();
+        st.available = available;
+        st.error = error;
+    }
+    on_update();
 }
 
 async fn handle_connection(
@@ -327,6 +339,11 @@ async fn handle_command(text: &str, runner: &JobRunner) -> Option<Value> {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .filter(|s| !s.trim().is_empty());
+            let referer = value
+                .get("referer")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .filter(|s| !s.trim().is_empty());
             let browser = runner.cookies_browser();
             let result = tokio::task::spawn_blocking(move || {
                 let cookies_file = cookies_netscape
@@ -337,6 +354,7 @@ async fn handle_command(text: &str, runner: &JobRunner) -> Option<Value> {
                     &url,
                     if use_browser { browser.as_deref() } else { None },
                     cookies_file.as_deref(),
+                    referer.as_deref(),
                 );
                 if let Some(path) = cookies_file {
                     let _ = std::fs::remove_file(path);
@@ -375,6 +393,11 @@ async fn handle_command(text: &str, runner: &JobRunner) -> Option<Value> {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .filter(|s| !s.trim().is_empty());
+            let referer = value
+                .get("referer")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .filter(|s| !s.trim().is_empty());
             let has_audio = value.get("hasAudio").and_then(Value::as_bool);
             let has_video = value.get("hasVideo").and_then(Value::as_bool);
             let caps = match (has_video, has_audio) {
@@ -385,7 +408,7 @@ async fn handle_command(text: &str, runner: &JobRunner) -> Option<Value> {
             // Reject before touching the queue: require http(s) + sane trim (see `crate::validate`).
             match crate::validate::validate_download_request(&url, trim.as_ref()) {
                 Ok(()) => {
-                    runner.create_download(url, format_id, trim, cookies, caps);
+                    runner.create_download(url, format_id, trim, cookies, referer, caps);
                 }
                 Err(error) => {
                     runner.reject_download(url, error);

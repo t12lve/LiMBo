@@ -1,55 +1,59 @@
-//! Handles the `limbo://` deep link protocol (see `PROTOCOL_URL` in `@limbo/shared`).
-//!
-//! `limbo://open` exists so the browser extension (or anything else) can bring the desktop app
-//! to the foreground when it can't reach the local WebSocket server — typically because the app
-//! is closed or minimized. On Windows/Linux the OS delivers the link as a CLI argument to a new
-//! process; [`crate::lib::run`] wires the `single-instance` plugin's `deep-link` feature so that
-//! new process immediately quits and forwards the URL to the already-running one instead.
-//!
-//! No payload beyond the scheme itself is defined yet — every recognized `limbo://` URL just
-//! focuses the main window. Parsing an actual path/query (e.g. to deep-link into a specific job)
-//! is out of scope for this task.
+//! Handles single-instance coordination and `limbo://` deep-link forwarding over a Windows
+//! Named Pipe (`\\.\pipe\limbo-single-instance`).
 
-use tauri::{AppHandle, Manager};
+use std::sync::Arc;
 
-const MAIN_WINDOW_LABEL: &str = "main";
+const PIPE_NAME: &str = r"\\.\pipe\limbo-single-instance";
 
-/// Brings the main window to the foreground, restoring it if minimized.
-/// Called on cold start (once the window exists) and whenever a `limbo://` URL is received,
-/// whether via the OS `on_open_url` event (macOS) or a forwarded second-instance `argv` (Windows/Linux).
-pub fn focus_main_window(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
-        return;
-    };
-    let _ = window.unminimize();
-    let _ = window.show();
-    let _ = window.set_focus();
-}
-
-/// Toggles the main window between hidden (tray) and visible/focused.
-pub fn toggle_main_window(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
-        return;
-    };
-    let is_visible = window.is_visible().unwrap_or(false);
-    let is_minimized = window.is_minimized().unwrap_or(false);
-    if is_visible && !is_minimized {
-        let _ = window.hide();
-    } else {
-        focus_main_window(app);
-    }
-}
-
-/// Handles a batch of incoming deep link URLs. Logs unrecognized ones instead of silently
-/// dropping them, but any `limbo://` URL — recognized or not — still focuses the window.
-pub fn handle_urls(app: &AppHandle, urls: &[String]) {
-    for raw in urls {
-        match raw.as_str() {
-            "limbo://open" | "limbo://open/" => {}
-            other => eprintln!("protocol: received unrecognized deep link: {other}"),
+/// Returns `true` if another LiMBo instance is already running and received our wake-up signal.
+/// In that case the caller should exit immediately.
+pub fn try_forward_to_running_instance() -> bool {
+    #[cfg(windows)]
+    {
+        use std::io::Write;
+        if let Ok(mut client) = std::fs::OpenOptions::new().write(true).open(PIPE_NAME) {
+            let msg = std::env::args()
+                .find(|a| a.starts_with("limbo://") || a == "--show")
+                .unwrap_or_else(|| "--show".to_string());
+            let _ = client.write_all(msg.as_bytes());
+            let _ = client.flush();
+            return true;
         }
     }
-    if !urls.is_empty() {
-        focus_main_window(app);
-    }
+    false
+}
+
+/// Spawns the named-pipe listener on the tokio runtime so secondary launches (`--show` or
+/// `limbo://open`) wake up and focus the already-running window.
+pub fn spawn_single_instance_listener(on_show: Arc<dyn Fn() + Send + Sync>) {
+    #[cfg(windows)]
+    tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        use tokio::net::windows::named_pipe::ServerOptions;
+
+        loop {
+            let mut server = match ServerOptions::new().create(PIPE_NAME) {
+                Ok(s) => s,
+                Err(err) => {
+                    eprintln!("protocol: failed to create named pipe: {err}");
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    continue;
+                }
+            };
+
+            if server.connect().await.is_err() {
+                continue;
+            }
+
+            let mut buf = [0u8; 512];
+            let n = server.read(&mut buf).await.unwrap_or(0);
+            let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+            if msg.is_empty() || msg.starts_with("limbo://") || msg == "--show" {
+                on_show();
+            }
+        }
+    });
+
+    #[cfg(not(windows))]
+    let _ = on_show;
 }

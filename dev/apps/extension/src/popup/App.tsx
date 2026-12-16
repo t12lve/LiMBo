@@ -65,6 +65,8 @@ function hosterBadgeStyle(hoster: StreamHostType | undefined) {
       return "bg-indigo-100 text-indigo-800 border-indigo-300";
     case "vidara":
       return "bg-cyan-100 text-cyan-800 border-cyan-300";
+    case "streamcash":
+      return "bg-rose-100 text-rose-800 border-rose-300";
     default:
       return "bg-emerald-100 text-emerald-800 border-emerald-300";
   }
@@ -78,6 +80,8 @@ function hosterLabel(hoster: StreamHostType | undefined): string {
       return "DoodStream";
     case "vidara":
       return "Vidara";
+    case "streamcash":
+      return "StreamCash";
     default:
       return "Flux Vidéo";
   }
@@ -156,7 +160,11 @@ export default function App() {
     let cancelled = false;
     setFormatsState({ status: "loading" });
 
-    sendPopupMessage<FormatsResult>({ type: "popup.formats", url: tab.url })
+    sendPopupMessage<FormatsResult>({
+      type: "popup.formats",
+      url: tab.url,
+      referer: tab.currentMedia?.referer,
+    })
       .then((result) => {
         if (cancelled) return;
         if (result.ok) {
@@ -302,7 +310,7 @@ export default function App() {
 
       {tab.status === "unsupported" && (
         <p className="text-sm text-gray-600">
-          Ouvrez une page vidéo (YouTube, LuluStream, Dood, Vidara ou streaming) pour lancer un téléchargement.
+          Ouvrez une page vidéo (YouTube, LuluStream, DoodStream, Vidara, StreamCash ou streaming) pour lancer un téléchargement.
         </p>
       )}
 

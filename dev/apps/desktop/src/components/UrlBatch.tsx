@@ -236,6 +236,8 @@ export default function UrlBatch() {
                   ? "DoodStream"
                   : host === "vidara"
                   ? "Vidara"
+                  : host === "streamcash"
+                  ? "StreamCash"
                   : host === "generic"
                   ? "HLS"
                   : null;

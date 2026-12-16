@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter};
 use tokio::sync::Notify;
 
 use crate::config::AppConfig;
@@ -24,11 +23,7 @@ use crate::progress_parse;
 use crate::ws_server::JobEventSender;
 use crate::ytdlp;
 
-/// Tauri event name emitted to the desktop frontend on every job mutation, mirroring the WS
-/// `job.*` broadcasts. Payload is a single [`JobSnapshot`].
-pub const JOB_UPDATED_EVENT: &str = "job-updated";
-/// Emitted when the queue becomes idle after at least one job finished in this cycle.
-pub const QUEUE_IDLE_EVENT: &str = "queue-idle";
+pub type RepaintCallback = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -79,6 +74,8 @@ struct QueuedJob {
     trim: Option<TrimRange>,
     /// Netscape cookie jar contents from the extension (preferred while the browser stays open).
     cookies: Option<String>,
+    /// Optional HTTP Referer required by streaming CDNs (LuluStream, DoodStream, Vidara, StreamCash, HLS).
+    referer: Option<String>,
     /// `(has_video, has_audio)` when known — used for output filename mode.
     caps: Option<(bool, bool)>,
 }
@@ -97,16 +94,15 @@ pub struct JobRunner {
     events: JobEventSender,
     config: Arc<Mutex<AppConfig>>,
     notify: Notify,
-    app_handle: AppHandle,
+    on_update: RepaintCallback,
 }
 
 impl JobRunner {
     /// Builds the runner and spawns its dispatcher loop on the current tokio runtime.
-    /// Must be called from within a tokio runtime (e.g. Tauri's `setup` hook).
     pub fn new(
         events: JobEventSender,
         config: Arc<Mutex<AppConfig>>,
-        app_handle: AppHandle,
+        on_update: RepaintCallback,
     ) -> Arc<JobRunner> {
         let runner = Arc::new(JobRunner {
             state: Mutex::new(RunnerState {
@@ -119,15 +115,20 @@ impl JobRunner {
             events,
             config,
             notify: Notify::new(),
-            app_handle,
+            on_update,
         });
 
         let dispatcher = runner.clone();
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             dispatcher.dispatch_loop().await;
         });
 
         runner
+    }
+
+    pub fn is_idle(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        state.active_id.is_none() && state.queue.is_empty()
     }
 
     /// Browser name for yt-dlp cookies, if configured (`auto` resolves at call time).
@@ -172,6 +173,7 @@ impl JobRunner {
         format_id: String,
         trim: Option<TrimRange>,
         cookies: Option<String>,
+        referer: Option<String>,
         caps: Option<(bool, bool)>,
     ) -> String {
         let format_id = normalize_job_format_id(format_id, caps);
@@ -207,6 +209,7 @@ impl JobRunner {
                 format_id,
                 trim,
                 cookies,
+                referer,
                 caps,
             });
         }
@@ -285,9 +288,9 @@ impl JobRunner {
         let _ = self.events.send(value.to_string());
     }
 
-    /// Mirrors WS `job.*` broadcasts to the native frontend as a single `job-updated` event.
-    fn emit_job_updated(&self, snapshot: &JobSnapshot) {
-        let _ = self.app_handle.emit(JOB_UPDATED_EVENT, snapshot);
+    /// Notifies the native UI to repaint when a job changes.
+    fn emit_job_updated(&self, _snapshot: &JobSnapshot) {
+        (self.on_update)();
     }
 
     fn update_job<F: FnOnce(&mut JobSnapshot)>(&self, id: &str, f: F) -> Option<JobSnapshot> {
@@ -348,10 +351,7 @@ impl JobRunner {
                 if sound {
                     crate::sound::play_finish_sound();
                 }
-                let _ = self.app_handle.emit(
-                    QUEUE_IDLE_EVENT,
-                    serde_json::json!({ "soundOnFinish": sound }),
-                );
+                (self.on_update)();
                 if action != crate::config::PostQueueAction::None {
                     if let Err(err) = crate::power::run_post_queue_action(action) {
                         eprintln!("post_queue_action failed: {err}");
@@ -368,6 +368,7 @@ impl JobRunner {
             format_id,
             trim,
             cookies,
+            referer,
             caps,
         } = job;
 
@@ -384,11 +385,13 @@ impl JobRunner {
         let meta_url = url.clone();
         let meta_browser = if use_browser { browser.clone() } else { None };
         let meta_cookies_path = cookies_file.clone();
+        let meta_referer = referer.clone();
         let meta_result = tokio::task::spawn_blocking(move || {
             ytdlp::fetch_meta_resilient(
                 &meta_url,
                 meta_browser.as_deref(),
                 meta_cookies_path.as_deref(),
+                meta_referer.as_deref(),
             )
         })
         .await
@@ -406,10 +409,11 @@ impl JobRunner {
         };
         self.update_job(&id, |job| job.title = meta.title.clone());
 
-        // Prefer the strategy that succeeded for meta (may have dropped browser cookies
+        // Prefer the strategy that succeeded for meta (may have dropped cookies
         // or switched YouTube player client) so download doesn't re-hit the same failure.
         let download_browser = strategy.cookies_browser.clone();
         let download_extra_args = strategy.extra_args.clone();
+        let download_use_cookies_file = strategy.use_cookies_file;
 
         let output_root = match self.config.lock().unwrap().output_dir.clone() {
             Some(dir) if !dir.trim().is_empty() => dir,
@@ -455,7 +459,12 @@ impl JobRunner {
         let download_url = url.clone();
         let download_template = output_template.clone();
         let trim_secs = trim.map(|t| (t.start_sec, t.end_sec));
-        let download_cookies_path = cookies_file.clone();
+        let download_cookies_path = if download_use_cookies_file {
+            cookies_file.clone()
+        } else {
+            None
+        };
+        let download_referer = referer.clone();
         let download_format_id = format_id.clone();
         let is_audio = mode.starts_with("son");
         let initial_args = download_extra_args.clone();
@@ -468,6 +477,7 @@ impl JobRunner {
                 trim_secs,
                 download_browser.as_deref(),
                 download_cookies_path.as_deref(),
+                download_referer.as_deref(),
                 &initial_args,
                 is_audio,
             )
@@ -492,6 +502,7 @@ impl JobRunner {
             let retry_url = url.clone();
             let retry_fmt = format_id.clone();
             let retry_tmpl = output_template.clone();
+            let retry_referer = referer.clone();
             let mut retry_args = download_extra_args.clone();
             retry_args.extend([
                 "--extractor-args".to_string(),
@@ -506,6 +517,7 @@ impl JobRunner {
                     trim_secs,
                     None,
                     None,
+                    retry_referer.as_deref(),
                     &retry_args,
                     is_audio,
                 )
@@ -579,7 +591,12 @@ impl JobRunner {
                     self.emit_job_updated(&snapshot);
                 }
             }
-            Err(error) => self.finish_error(&id, error),
+            Err(error) => {
+                if is_youtube {
+                    tokio::task::spawn_blocking(|| ytdlp::maybe_update_ytdlp_silently(true));
+                }
+                self.finish_error(&id, error);
+            }
         }
     }
 
@@ -606,6 +623,7 @@ impl JobRunner {
         trim: Option<(f64, f64)>,
         cookies_browser: Option<&str>,
         cookies_file: Option<&std::path::Path>,
+        referer: Option<&str>,
         extra_args: &[String],
         audio_only: bool,
     ) -> Result<(), String> {
@@ -626,6 +644,7 @@ impl JobRunner {
                 trim,
                 cookies_browser,
                 cookies_file,
+                referer,
                 extra_args: &extra_refs,
                 audio_only,
             })?;

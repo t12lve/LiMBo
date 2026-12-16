@@ -13,6 +13,7 @@ export type DraftJob = {
   formatId: string;
   trim?: TrimRange;
   cookies?: string;
+  referer?: string;
   hasAudio?: boolean;
   hasVideo?: boolean;
 };
@@ -63,6 +64,7 @@ export async function flushQueue(): Promise<void> {
           formatId: draft.formatId,
           trim: draft.trim,
           cookies: draft.cookies,
+          referer: draft.referer,
           hasAudio: draft.hasAudio,
           hasVideo: draft.hasVideo,
         });

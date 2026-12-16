@@ -42,10 +42,11 @@ pub fn humanize_ytdlp_error(err: &str, node_available: bool) -> String {
     }
     if lower.contains("nsig extraction")
         || lower.contains("signature solving failed")
+        || lower.contains("the page needs to be reloaded")
         || (lower.contains("failed to decrypt") && !lower.contains("dpapi"))
     {
         return if node_available {
-            "YouTube bloque le téléchargement. Mets à jour yt-dlp (node scripts/fetch-binaries.mjs --force) puis redémarre LiMBo."
+            "YouTube bloque le téléchargement (yt-dlp se met à jour automatiquement, réessaie dans quelques secondes)."
                 .into()
         } else {
             "YouTube bloque le téléchargement. Installe Node.js (version 20 ou plus), redémarre LiMBo, puis réessaie."

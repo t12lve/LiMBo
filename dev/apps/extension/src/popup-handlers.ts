@@ -14,6 +14,7 @@ const FORMATS_TIMEOUT_MS = 45000;
 
 type PendingFormatsRequest = {
   url: string;
+  referer?: string;
   resolve: (result: FormatsResult) => void;
   settled: boolean;
 };
@@ -25,9 +26,9 @@ let queuedFormatsRequest: PendingFormatsRequest | null = null;
  * Sends one `formats.list` request at a time. A newer popup request cancels
  * the old popup waiter, then waits for its stale wire response before sending.
  */
-export function requestFormats(url: string): Promise<FormatsResult> {
+export function requestFormats(url: string, referer?: string): Promise<FormatsResult> {
   return new Promise((resolve) => {
-    const request: PendingFormatsRequest = { url, resolve, settled: false };
+    const request: PendingFormatsRequest = { url, referer, resolve, settled: false };
     if (activeFormatsRequest) {
       settleFormatsWaiter(activeFormatsRequest, cancelledFormatsResult());
       if (queuedFormatsRequest) {
@@ -65,13 +66,15 @@ function startFormatsRequest(request: PendingFormatsRequest): void {
 
   void (async () => {
     try {
-      const resolved = await resolveStreamUrl(request.url);
+      const resolved = await resolveStreamUrl(request.url, request.referer);
       const targetUrl = resolved?.streamUrl ?? request.url;
-      const cookies = await exportNetscapeCookies(request.url);
+      const targetReferer = resolved?.referer ?? request.referer;
+      const cookies = await exportNetscapeCookies(targetReferer || request.url);
       await send({
         type: "formats.list",
         url: targetUrl,
         cookies: cookies || undefined,
+        referer: targetReferer || undefined,
       });
     } catch (err: unknown) {
       finishFormatsRequest(request, {
@@ -91,8 +94,6 @@ function startFormatsRequest(request: PendingFormatsRequest): void {
     const nextRequest = queuedFormatsRequest;
     queuedFormatsRequest = null;
     if (nextRequest) {
-      // `ws-client` dispatches by iterating a Set; deferring avoids registering
-      // the next listener while that same stale message is still being iterated.
       queueMicrotask(() => startFormatsRequest(nextRequest));
     }
   }
@@ -119,12 +120,14 @@ export async function requestDownload(payload: {
 }): Promise<DownloadResult> {
   const resolved = await resolveStreamUrl(payload.url, payload.referer);
   const targetUrl = resolved?.streamUrl ?? payload.url;
-  const cookies = await exportNetscapeCookies(payload.url);
+  const targetReferer = resolved?.referer ?? payload.referer;
+  const cookies = await exportNetscapeCookies(targetReferer || payload.url);
   try {
     await send({
       type: "download.create",
       ...payload,
       url: targetUrl,
+      referer: targetReferer || undefined,
       cookies: cookies || undefined,
     });
     return { ok: true, queued: false };
@@ -133,6 +136,7 @@ export async function requestDownload(payload: {
       id: crypto.randomUUID(),
       ...payload,
       url: targetUrl,
+      referer: targetReferer || undefined,
       cookies: cookies || undefined,
     });
     return { ok: true, queued: true };

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "LiMBo",
-  "version": "0.3.6",
-  "description": "Téléchargeur vidéo local LiMBo — formats, trim et file via le Desktop Windows (YouTube, LuluStream, Dood, Vidara, HLS).",
+  "version": "0.4.0",
+  "description": "Téléchargeur vidéo local LiMBo — formats, trim et file via le Desktop Windows (YouTube, LuluStream, Dood, Vidara, StreamCash, HLS).",
   "minimum_chrome_version": "116",
   "action": {
     "default_popup": "src/popup/index.html",

@@ -8,7 +8,7 @@ const VALUE_NAME: &str = "LiMBo";
 /// True when the process was explicitly asked to open its window on launch (`--show`).
 /// By default LiMBo always starts silently in the system tray without showing any window.
 pub fn args_request_visible() -> bool {
-    std::env::args().any(|a| a == "--show")
+    std::env::args().any(|a| a == "--show" || a.starts_with("limbo://"))
 }
 
 /// Enable or disable launching LiMBo at Windows logon (current user).

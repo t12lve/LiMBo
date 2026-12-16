@@ -1,4 +1,4 @@
-// Direct stream resolution for LuluStream, DoodStream, and Vidara URLs.
+// Direct stream resolution for LuluStream, DoodStream, Vidara, and StreamCash URLs.
 // Runs in the background service worker where host_permissions allow cross-origin fetch.
 
 import {
@@ -24,7 +24,7 @@ export async function resolveStreamUrl(
   inputUrl: string,
   customReferer?: string,
 ): Promise<ResolvedStream | null> {
-  // If already a direct media stream, no scraping needed
+  // If already a direct media stream, preserve its exact referer
   if (isDirectMediaUrl(inputUrl)) {
     return {
       streamUrl: inputUrl,
@@ -43,6 +43,7 @@ export async function resolveStreamUrl(
 
   try {
     const res = await fetch(normalizedUrl, {
+      credentials: "include",
       headers: {
         "User-Agent": DEFAULT_UA,
         Referer: customReferer || normalizedUrl,
@@ -54,19 +55,21 @@ export async function resolveStreamUrl(
       return null;
     }
 
+    const finalPageUrl = res.url || normalizedUrl;
     const html = await res.text();
-    const extracted = extractStreamFromHtml(html, normalizedUrl);
+    const extracted = extractStreamFromHtml(html, finalPageUrl);
 
     if (!extracted) {
       return null;
     }
 
-    // DoodStream special handling: pass_md5 endpoint needs a secondary hit
+    // DoodStream special handling: pass_md5 endpoint needs a secondary hit with exact Referer
     if (extracted.hoster === "dood" && extracted.streamUrl.includes("/pass_md5/")) {
       const passRes = await fetch(extracted.streamUrl, {
+        credentials: "include",
         headers: {
           "User-Agent": DEFAULT_UA,
-          Referer: normalizedUrl,
+          Referer: finalPageUrl,
         },
       });
 
@@ -76,12 +79,16 @@ export async function resolveStreamUrl(
       }
 
       const tokenBase = await passRes.text();
-      const directVideoUrl = buildDoodFinalUrl(tokenBase);
+      if (!/^https?:\/\//i.test(tokenBase.trim())) {
+        console.warn(`[LiMBo resolver] pass_md5 returned unexpected body`);
+        return null;
+      }
+      const directVideoUrl = buildDoodFinalUrl(tokenBase, extracted.doodToken);
 
       return {
         streamUrl: directVideoUrl,
         title: extracted.title,
-        referer: normalizedUrl,
+        referer: finalPageUrl,
         hoster: "dood",
       };
     }
@@ -89,7 +96,7 @@ export async function resolveStreamUrl(
     return {
       streamUrl: extracted.streamUrl,
       title: extracted.title,
-      referer: normalizedUrl,
+      referer: extracted.referer || finalPageUrl,
       hoster: extracted.hoster,
     };
   } catch (err) {

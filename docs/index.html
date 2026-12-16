@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>LiMBo — téléchargeur vidéo local</title>
+    <title>LiMBo — Téléchargeur vidéo local en Rust natif</title>
     <meta
       name="description"
-      content="LiMBo : Desktop Tauri + extension Chromium + panneau Premiere Pro. Téléchargements yt-dlp locaux, Windows 11."
+      content="LiMBo v0.4.0 : application Desktop 100 % Rust natif (zéro WebView2), extension navigateur, panneau Premiere Pro et mise à jour silencieuse de yt-dlp & ffmpeg."
     />
     <meta name="theme-color" content="#0c0608" />
     <link rel="icon" type="image/png" href="assets/logo.png" />
@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <canvas id="limbo-void" class="void-canvas" aria-hidden="true"></canvas>
     <div class="atmosphere" aria-hidden="true"></div>
 
     <header class="top">
@@ -28,6 +29,7 @@
       </a>
       <nav class="top-nav">
         <a href="#composants">Composants</a>
+        <a href="#updater">Auto-update</a>
         <a href="#install">Install</a>
         <a
           class="top-link"
@@ -40,34 +42,43 @@
 
     <main id="top">
       <section class="hero">
-        <img
-          class="hero-disc"
-          src="assets/logo.svg"
-          alt=""
-          width="120"
-          height="120"
-        />
+        <div class="hero-emblem" id="hero-emblem">
+          <div class="emblem-halo" aria-hidden="true"></div>
+          <img
+            class="hero-disc"
+            src="assets/logo.svg"
+            alt="Emblème LiMBo"
+            width="136"
+            height="136"
+          />
+        </div>
+
+        <p class="hero-kicker">Rust natif · Zéro WebView2 · Auto-update silencieux</p>
         <h1 class="hero-brand">LiMBo</h1>
         <p class="hero-line">
-          Téléchargeur vidéo local pour Windows — Desktop, navigateur et
-          Premiere Pro, reliés par un pont privé.
+          Téléchargeur vidéo local pour Windows — Desktop natif ultra-léger,
+          extension navigateur et Premiere Pro reliés par un pont privé.
         </p>
+
         <div class="hero-cta">
           <a
+            id="dl-btn"
             class="btn btn-primary"
-            href="https://github.com/t12lve/LiMBo/releases/tag/v0.3.6"
+            href="https://github.com/t12lve/LiMBo/releases/latest/download/LiMBo-Installer.exe"
             rel="noopener"
-            >Télécharger v0.3.6</a
+            >Télécharger v0.4.0</a
           >
           <a
+            id="release-link"
             class="btn btn-ghost"
-            href="https://github.com/t12lve/LiMBo"
+            href="https://github.com/t12lve/LiMBo/releases/latest"
             rel="noopener"
-            >Voir le dépôt</a
+            >Notes de version</a
           >
         </div>
-        <p class="hero-meta">
-          v0.3.6 — installeur tout-en-un · démarrage silencieux dans le tray · refonte UX/UI Darkchylde · LuluStream, DoodStream, Vidara
+
+        <p class="hero-meta" id="hero-meta">
+          v0.4.0 — Moteur 100 % Rust (egui) · Surveillance automatique yt-dlp &amp; ffmpeg · Windows 11
         </p>
       </section>
 
@@ -77,43 +88,65 @@
           <span class="strip-arrow">→</span>
           <code>ws://127.0.0.1:4567</code>
           <span class="strip-arrow">→</span>
-          Desktop · yt-dlp
+          Desktop Rust natif · yt-dlp · ffmpeg
         </p>
       </section>
 
       <section id="composants" class="section">
-        <h2>Trois faces, un cerveau</h2>
+        <h2>Trois faces, un cœur natif</h2>
         <p class="section-lead">
-          Le Desktop exécute les téléchargements. L’extension et Premiere
-          observent et pilotent — sans quitter le flux de travail.
+          Le Desktop exécute les téléchargements en Rust pur sans navigateur
+          embarqué. L’extension et Premiere pilotent la file en temps réel.
         </p>
 
         <div class="pillars">
           <article class="pillar">
             <p class="pillar-kicker">Desktop</p>
-            <h3>La Cour</h3>
+            <h3>100 % Rust Natif</h3>
             <p>
-              Fenêtre Darkchylde, file FIFO, batch d’URLs, cookies résilients,
-              tray et démarrage Windows. yt-dlp + FFmpeg à la maison.
+              Interface Darkchylde fluide (egui), zéro WebView2, démarrage
+              instantané dans le tray Windows et file FIFO multi-liens.
             </p>
           </article>
           <article class="pillar">
             <p class="pillar-kicker">Extension</p>
             <h3>Depuis la page</h3>
             <p>
-              Formats, son, trim, cookies Netscape même navigateur ouvert.
-              Badge de progression, file brouillon si le Desktop dort. Pack
-              Chrome (.crx / .zip) prêt à charger.
+              Capture des formats, audio MP3, découpe, cookies Netscape même
+              navigateur ouvert. Compatible Chrome, Edge, Brave et Firefox.
             </p>
           </article>
           <article class="pillar">
             <p class="pillar-kicker">Premiere</p>
             <h3>LiMBO-premiere</h3>
             <p>
-              Suivi live, auto-import, bin LiMBo, nouvelles pistes — crée la
-              séquence si elle n’existe pas encore.
+              Suivi live, auto-import dans le chutier LiMBo, nouvelles pistes —
+              crée la séquence automatiquement si besoin.
             </p>
           </article>
+        </div>
+      </section>
+
+      <section id="updater" class="section section-updater">
+        <h2>Toujours à jour, sans un clic</h2>
+        <p class="section-lead">
+          LiMBo surveille les dépôts GitHub officiels en arrière-plan et met à
+          jour ses dépendances dans votre espace utilisateur, sans fenêtre ni
+          prompt UAC.
+        </p>
+        <div class="updater-grid">
+          <div class="updater-item">
+            <code>t12lve/LiMBo</code>
+            <span>Auto-mise à jour silencieuse de l’application Desktop</span>
+          </div>
+          <div class="updater-item">
+            <code>yt-dlp/yt-dlp</code>
+            <span>Correctifs YouTube, TikTok &amp; HLS dès leur sortie</span>
+          </div>
+          <div class="updater-item">
+            <code>GyanD/codexffmpeg</code>
+            <span>Fusion audio/vidéo et découpe précise à jour</span>
+          </div>
         </div>
       </section>
 
@@ -131,18 +164,17 @@
         <h2>Mise en route</h2>
         <ol class="steps">
           <li>
-            <strong>Desktop</strong> — installeur ou portable
-            <em>(yt-dlp + ffmpeg inclus)</em>, puis dossier de sortie au premier
-            lancement.
+            <strong>Desktop</strong> — lancer <code>LiMBo-Installer.exe</code>
+            <em>(yt-dlp + ffmpeg inclus)</em>, puis choisir le dossier de
+            sortie au premier lancement.
           </li>
           <li>
             <strong>Extension</strong> — charger le dossier dézippé dans
-            <code>chrome://extensions</code> (mode développeur).
+            <code>chrome://extensions</code> (mode développeur) ou Firefox.
           </li>
           <li>
-            <strong>Premiere</strong> — copier LiMBO-premiere dans
-            <code>%APPDATA%\Adobe\CEP\extensions\</code>, activer
-            PlayerDebugMode, redémarrer.
+            <strong>Premiere</strong> — copier <code>LiMBO-premiere</code> dans
+            <code>%APPDATA%\Adobe\CEP\extensions\</code> et redémarrer.
           </li>
         </ol>
         <p class="note">
@@ -158,9 +190,9 @@
         <a href="https://github.com/t12lve/LiMBo" rel="noopener">GitHub</a>
         ·
         <a
-          href="https://github.com/t12lve/LiMBo/releases/tag/v0.3.6"
+          href="https://github.com/t12lve/LiMBo/releases/latest"
           rel="noopener"
-          >Release v0.3.6</a
+          >Dernière release</a
         >
         ·
         <a
@@ -176,5 +208,125 @@
         >
       </p>
     </footer>
+
+    <script>
+      (() => {
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const canvas = document.getElementById("limbo-void");
+        const emblem = document.getElementById("hero-emblem");
+        const ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+
+        let mx = 0.5;
+        let my = 0.38;
+        let tx = 0.5;
+        let ty = 0.38;
+
+        if (!reduced) {
+          window.addEventListener(
+            "pointermove",
+            (e) => {
+              tx = e.clientX / Math.max(window.innerWidth, 1);
+              ty = e.clientY / Math.max(window.innerHeight, 1);
+              if (emblem) {
+                const rx = (0.5 - ty) * 14;
+                const ry = (tx - 0.5) * 14;
+                emblem.style.transform = `perspective(800px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+              }
+            },
+            { passive: true }
+          );
+        }
+
+        if (canvas && ctx && !reduced) {
+          let w = 0;
+          let h = 0;
+          let dpr = 1;
+          const particles = Array.from({ length: 56 }, (_, i) => ({
+            angle: (i / 56) * Math.PI * 2,
+            radius: 120 + (i % 7) * 58 + Math.random() * 40,
+            speed: (0.0008 + (i % 5) * 0.00035) * (i % 2 === 0 ? 1 : -1),
+            size: 1 + (i % 3) * 0.85,
+            gold: i % 3 === 0,
+            alpha: 0.25 + (i % 4) * 0.16,
+          }));
+
+          const resize = () => {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            w = window.innerWidth;
+            h = window.innerHeight;
+            canvas.width = Math.floor(w * dpr);
+            canvas.height = Math.floor(h * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          };
+          resize();
+          window.addEventListener("resize", resize, { passive: true });
+
+          let t = 0;
+          const draw = () => {
+            t += 0.016;
+            mx += (tx - mx) * 0.05;
+            my += (ty - my) * 0.05;
+
+            ctx.clearRect(0, 0, w, h);
+
+            const cx = w * 0.5 + (mx - 0.5) * 54;
+            const cy = Math.min(h * 0.38, 340) + (my - 0.38) * 38;
+
+            // Crimson & gold radial aura
+            const aura = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(w, h) * 0.55);
+            aura.addColorStop(0, "rgba(158, 28, 56, 0.28)");
+            aura.addColorStop(0.35, "rgba(232, 200, 120, 0.07)");
+            aura.addColorStop(1, "rgba(12, 6, 8, 0)");
+            ctx.fillStyle = aura;
+            ctx.fillRect(0, 0, w, h);
+
+            // Concentric rotating limbo rings
+            const rings = [110, 175, 250, 340, 445];
+            rings.forEach((r, idx) => {
+              ctx.save();
+              ctx.translate(cx, cy);
+              ctx.rotate(t * (idx % 2 === 0 ? 0.14 : -0.1) + idx);
+              ctx.beginPath();
+              ctx.arc(0, 0, r, 0.15, Math.PI * 1.65);
+              ctx.strokeStyle =
+                idx % 2 === 0
+                  ? `rgba(232, 200, 120, ${0.18 - idx * 0.025})`
+                  : `rgba(184, 34, 66, ${0.24 - idx * 0.03})`;
+              ctx.lineWidth = idx === 0 ? 1.5 : 1;
+              ctx.stroke();
+              ctx.restore();
+            });
+
+            // Orbiting embers
+            for (const p of particles) {
+              p.angle += p.speed;
+              const px = cx + Math.cos(p.angle) * p.radius;
+              const py = cy + Math.sin(p.angle) * p.radius * 0.86;
+              ctx.beginPath();
+              ctx.arc(px, py, p.size, 0, Math.PI * 2);
+              ctx.fillStyle = p.gold
+                ? `rgba(232, 200, 120, ${p.alpha})`
+                : `rgba(184, 34, 66, ${p.alpha})`;
+              ctx.fill();
+            }
+
+            requestAnimationFrame(draw);
+          };
+          requestAnimationFrame(draw);
+        }
+
+        // Sync latest release badge from GitHub API
+        fetch("https://api.github.com/repos/t12lve/LiMBo/releases/latest")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((rel) => {
+            if (!rel || !rel.tag_name) return;
+            const dl = document.getElementById("dl-btn");
+            const link = document.getElementById("release-link");
+            if (dl) dl.textContent = `Télécharger ${rel.tag_name}`;
+            if (link && rel.html_url) link.href = rel.html_url;
+          })
+          .catch(() => {});
+      })();
+    </script>
   </body>
 </html>

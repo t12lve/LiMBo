@@ -6,6 +6,7 @@ import {
   isDirectMediaUrl,
   isDoodHost,
   isLulustreamHost,
+  isStreamCashHost,
   isVidaraHost,
   normalizeEmbedUrl,
   unpackDeanEdwards,
@@ -43,10 +44,20 @@ describe("Host Identification", () => {
     expect(isVidaraHost("example.com")).toBe(false);
   });
 
+  it("detects StreamCash domains", () => {
+    expect(isStreamCashHost("streamcash.to")).toBe(true);
+    expect(isStreamCashHost("www.streamcash.xyz")).toBe(true);
+    expect(isStreamCashHost("streamcash.co")).toBe(true);
+    expect(isStreamCashHost("example.com")).toBe(false);
+  });
+
   it("identifies stream host from URL", () => {
     expect(identifyStreamHost("https://luluvdo.com/e/abc123xyz")).toBe("lulustream");
     expect(identifyStreamHost("https://dood.to/e/abc123xyz")).toBe("dood");
+    expect(identifyStreamHost("https://d000d.com/e/abc123xyz")).toBe("dood");
+    expect(identifyStreamHost("https://myvidplay.com/e/abc123xyz")).toBe("dood");
     expect(identifyStreamHost("https://vidara.so/e/abc123xyz")).toBe("vidara");
+    expect(identifyStreamHost("https://streamcash.to/embed/abc123xyz")).toBe("streamcash");
     expect(identifyStreamHost("https://test-streams.mux.dev/test.m3u8")).toBe("generic");
     expect(identifyStreamHost("https://example.com/page")).toBeNull();
   });
@@ -151,11 +162,44 @@ describe("Stream Extraction from HTML", () => {
     expect(result?.hoster).toBe("dood");
   });
 
-  it("builds Doodstream final URL with token and expiry", () => {
-    const base = "https://server1.dood.video/stream/xyz123?";
-    const finalUrl = buildDoodFinalUrl(base);
+  it("extracts full multi-segment pass_md5 path and token from Doodstream HTML", () => {
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head><title>Dood Video</title></head>
+        <body>
+          <script>
+            $.get('/pass_md5/123456-7890-abcdef/tokenhash99', function(data) {
+              var link = data + makePlay() + "?token=realToken42&expiry=" + Date.now();
+            });
+          </script>
+        </body>
+      </html>
+    `;
+
+    const result = extractStreamFromHtml(html, "https://d000d.com/e/sample");
+    expect(result).not.toBeNull();
+    expect(result?.streamUrl).toBe("https://d000d.com/pass_md5/123456-7890-abcdef/tokenhash99");
+    expect(result?.doodToken).toBe("realToken42");
+    expect(result?.hoster).toBe("dood");
+  });
+
+  it("unpacks multiple Dean Edwards blocks and finds m3u8 in the second block", () => {
+    const firstBlock = `eval(function(p,a,c,k,e,d){return p}('0 1=2;',3,3,'var|adblock|true'.split('|'),0,{}))`;
+    const secondBlock = `eval(function(p,a,c,k,e,d){return p}('0 1=\\'2://3/4.5\\';',6,6,'var|file|https|cdn.streamcash.to|master|m3u8'.split('|'),0,{}))`;
+    const html = `<html><head><title>Clip - StreamCash</title></head><body><script>${firstBlock}</script><script>${secondBlock}</script></body></html>`;
+    const result = extractStreamFromHtml(html, "https://streamcash.to/embed/xyz");
+    expect(result).not.toBeNull();
+    expect(result?.streamUrl).toBe("https://cdn.streamcash.to/master.m3u8");
+    expect(result?.hoster).toBe("streamcash");
+    expect(result?.title).toBe("Clip");
+  });
+
+  it("builds Doodstream final URL with page token and expiry", () => {
+    const base = "https://server1.dood.video/stream/xyz123";
+    const finalUrl = buildDoodFinalUrl(base, "realToken42");
     expect(finalUrl.startsWith(base)).toBe(true);
-    expect(finalUrl).toContain("token=");
+    expect(finalUrl).toContain("token=realToken42");
     expect(finalUrl).toContain("expiry=");
   });
 });

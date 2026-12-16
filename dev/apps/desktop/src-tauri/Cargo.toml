@@ -1,34 +1,33 @@
 [package]
 name = "limbo-desktop"
-version = "0.3.6"
-description = "LiMBo Desktop App"
-authors = ["you"]
+version = "0.4.0"
+description = "LiMBo Desktop App (Native Rust)"
+authors = ["t12lve"]
 edition = "2021"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "limbo_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+winresource = "0.1"
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-deep-link = "2"
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+egui = "0.31"
+tray-icon = "0.20"
+muda = "0.16"
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Generates the TypeScript side of the WS wire contract from the Rust types (see `shared`).
 ts-rs = { version = "12", features = ["serde-compat"] }
 uuid = { version = "1", features = ["v4"] }
 dirs = "5"
-tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "macros", "time", "io-util"] }
 tokio-tungstenite = "0.24"
 futures-util = "0.3"
 anyhow = "1"
@@ -36,10 +35,3 @@ regex = "1"
 url = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 winreg = "0.52"
-
-# `limbo://open` is delivered as a CLI arg to a *new* process on Windows/Linux; the `deep-link`
-# feature lets the single-instance plugin forward that URL to the already-running instance
-# instead of us having to parse `argv` by hand.
-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
-tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
-
